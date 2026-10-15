@@ -37,9 +37,10 @@ Every object has: `name` (string), `owner` (object, "the player who controls acc
 ## 5. Calling up the hierarchy: `pass()` [quoted]
 - `pass(args...)` calls the verb with the same name as the current verb, as defined on the **parent** of the object that defines the current verb. Used so a child can augment a parent's behavior without rewriting it. The manual's example: a child's `description` verb appends a sentence to the parent's.
 
-## 6. Not confirmed in this pass [unverified]
-- How a verb called on an object is found by walking the parent chain. The manual describes `pass()` and the four-object parser search, but I did not find the general lookup rule in the text I read. Treat "walks parents" as likely but unconfirmed.
-- Whether the aliases list is itself inherited.
+## 6. Verb-call lookup through the parent chain (closed in pass 4) [quoted, raw PDF text]
+- Manual, expression section (`expr-0:name(expr-1, ...)`): "If neither the object nor any of its ancestors defines a verb matching the given name, E_VERBNF is raised." So a call on an object searches that object, then its ancestors.
+- The same passage: nested verb calls are capped, "the default limit is 50 levels" (E_MAXREC). A recursion limit is part of the model, not an afterthought.
+- Still open: whether the `aliases` property is inherited. Not stated in the text read.
 
 ## What transfers to a Hall seat foundation (for FINDINGS)
 1. **Actions run with the owner's permissions.** A seat's action should run with that seat's own rights, not the caller's. This matches "equal seats, own lane."

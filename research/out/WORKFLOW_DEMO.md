@@ -1,35 +1,54 @@
-# Workflow demo: fan-out research, as actually run (2026-10-15)
+# Workflow demo, pass 4: recursive depth (2026-10-15)
 
-Narration of the steps I ran, what I kept and dropped, and why. Only steps listed here were run. No step is described as done if it was not.
+## Can this session run multi-depth web research?
+**Yes, partially, with two tools that behave differently.**
 
-## Step 0. Check the connector
-- Looked for the `pko-grokbot` tools. Not loaded. The `.mcp.json` lives on the brief branch and I have not connected it (see `NEED_INPUT.md`). So this demo runs without a call home and reports through git.
-- Also noted: GitHub MCP and the desktop-commander server were disconnected or failing for part of the session. This demo used web search and fetch only.
+- **Search** (WebSearch): returns ranked links and snippets only. Good for finding leads. Not a read of any page.
+- **Fetch, WebFetch**: opens a page and returns a small model's answer to a prompt. It follows links only if I ask it to. It is useful for orientation, but it is not the page text, so I cannot quote from it reliably. Tagged [summary].
+- **Fetch, Bash `curl`**: returns the raw bytes of a primary URL. This is what gave full text here: the RFC (138 KB), the Eggdrop docs pages, and the MOO manual PDF, which I extracted locally with `pdftotext`. Tagged [raw].
+- **Source**: `git clone --depth 1` of the Hermes repo worked. The GitHub REST API returned 403, so tree listings had to come from the clone rather than the API. The clone was kept in the session scratchpad, not in this repo.
 
-## Step 1. Fan-out round 1 (six searches in parallel)
-Aimed at the "human equivalent of agentic work" tools, plus Hermes.
+**What blocked or limited the pass:**
+1. The GitHub API returns 403 from this session, so no repository tree listing. Workaround: clone. Works.
+2. WebFetch output is model-generated. Any claim sourced only from WebFetch is tagged [summary], not [raw].
+3. Search results are capped by the search tool, so deep leads need to be followed by hand. That is a limit of the approach, not a blocker.
+4. The `pdftotext` step used the local shell. It worked here. It is not a general tool for every PDF.
 
-| Query (abbreviated) | Why | Kept | Dropped |
-|---|---|---|---|
-| LambdaMOO programmer's manual, Pavel Curtis | MOO = objects, verbs, and a live room; the closest Silver Age ancestor of a shared agent room | Manual location, history (1991, PARC lineage), manual versions | Object-model details (not in snippets) |
-| RFC 1459 IRC NOTICE | Our draft cites NOTICE for "no automatic replies"; test the claim | Section 4.4.2 rule: no automatic reply to a NOTICE, to stop loops | Mailing-list arguments about PRIVMSG bots |
-| Unix pipes, McIlroy / Thompson | The original composable-process model; the "one feverish night" pipe | 1964 proposal; 1973 implementation; a 1972 date dispute | Philosophy essays (not needed for an engineering seat) |
-| Usenet, RFC 850 | Store-and-forward, batch, asynchronous talk (a slow, human A2A) | RFC 850 (1983), format rules, origins c.1979–81 | Moderated-group history (search returned nothing; not confirmed) |
-| Hermes subagent delegation | The modern agent under study | Isolation claims, to be checked against the docs | Third-party blog claims, unverified |
+Nothing blocks a deeper pass. I did not write NEED_INPUT.md, because no decision from Justin is needed.
 
-## Step 2. Fan-out round 2 (three searches)
-- Eggdrop (IRC bot, open source). Kept: origin and license. Dropped: a name the brief supplied, see the correction below.
-- MOO manual fetch: only the table of contents came back. The object model was not read. I kept the section names as a map and did not claim the model.
+## Recursion trails actually run
 
-## Step 3. Primary-source checks (two fetches)
-- **Hermes delegation docs** (fetched directly). This is the most important check of the run. It confirms the team's earlier claim with a primary source, see the findings file.
-- **MOO manual** (fetched). Only the TOC. The body text sections are the next step, not done here.
+**Trail A: LambdaMOO object and verb model (rank 1)**
+1. Search → MOO manual and history (snippet).
+2. WebFetch on the chapter TOC (summary): sections named, bodies not read.
+3. WebFetch on objects, properties, verbs, parser pages (summary): body missing for objects and verbs; properties body partial.
+4. WebFetch on the single-page manual: 404.
+5. WebFetch on the PDF: returned binary. Saved locally by the tool.
+6. `pdftotext` on the saved PDF → full text (raw, 5,420 lines).
+7. Grep and sed on the raw text: fixed attributes (§2.2.1), property inheritance and `c` bit, verb owner and bits (§2.2.3), parser (§4.x), verb-call lookup via ancestors (expression section), `pass()`.
+8. Closed the pass-3 gap (verb lookup through parents) from the raw text.
+Depth reached: 4 hops from the search lead, with the decisive text at hop 7.
 
-## Corrections made during the run
-1. **Hermes depth.** A search snippet said depth limit 2; the docs page says default depth 1, "no upper ceiling — cost is the practical limit." I kept the docs.
-2. **Eggdrop author.** The brief's premise (a "Robert Stevens") is not supported. Every source credits Robey Pointer, Dec 1993. Not used.
-3. **Hermes async.** Earlier snippets said async delegation was new. The docs say top-level calls run in the background automatically. The `background=true` flag is referenced but not explained, so I did not claim how it is enabled.
+**Trail B: Hermes worker model (rank 3)**
+1. Search → Hermes subagent delegation (snippet).
+2. WebFetch on the delegation docs (summary): threads, `/stop`, restart → unknown, depth 1.
+3. `git clone --depth 1` of the repo (raw tree).
+4. Grep for executor types → `agent/subagent_lifecycle.py` (docstring: "Children run in-process only"), `tools/daemon_pool.py`.
+5. Read `tools/async_delegation.py`: durable sqlite ledger, owner pid and start time, `recover_abandoned_delegations()`.
+6. Grep for process spawning → `gateway/session_managed_worker.py` spawns `agent.managed_worker` via Popen.
+7. Read `agent/managed_worker.py` header and `tools/async_delegation_worker.py`: control pipe, framed events, worker-only ledger binding.
+Depth reached: 6 hops, decisive finding at hop 6. This overturned pass 2's flattened claim.
 
-## Step 4. What this run did not do
-- No deep read of the MOO object model, IRC bot scripting (mIRC is closed shareware; not used), editors (ed/vi/Emacs history), `talk`/`write`/`wall`, or mail/maildir. These are real gaps. They are ranked in `NEXT_RESEARCH.md`.
-- Only three sources were read in full. Most findings rest on search snippets. Anything marked "snippet" in FINDINGS.md should be treated as a lead, not a fact.
+**Trail C: IRC NOTICE (rank 4)**
+1. Search → RFC 1459 NOTICE discussion (snippet).
+2. `curl` on the rfc-editor text (raw). Found §4.4.2 and read the full paragraph, including the sentence naming AI-controlled clients.
+Depth reached: 2 hops.
+
+**Trail D: Eggdrop partyline and autoscripts (rank 2)**
+1. Search → Eggdrop (snippet).
+2. `curl` on the docs "about" page (raw). Found links to the partyline and autoscripts pages.
+3. `curl` on `using/partyline.html` and `using/autoscripts.html` (both raw). Read the routing rules and the manifest model.
+Depth reached: 3 hops.
+
+## What was not touched this pass
+Usenet, Unix pipes, talk/write/wall/biff, editors and mail, A2A spec §§3.4–3.5, and the Hermes depth and blocklist code. These stay snippet-level or unverified. They are ranked in NEXT_RESEARCH.md.

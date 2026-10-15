@@ -1,17 +1,16 @@
-# NEXT_RESEARCH: ranked follow-up (after pass 2)
+# NEXT_RESEARCH: re-ranked after pass 4
 
-Ranked by how much each would change the AI-centric foundation.
+Ranked by how much each would change the AI-centric foundation, and by how much depth is still missing.
 
-1. **[DONE pass 3, see MOO_OBJECT_VERB_MODEL.md]** Read the LambdaMOO object and verb model. Open gap: verb lookup through the parent chain is unconfirmed. Start at the "Objects in the MOO Database" and "Verbs on Objects" sections. Output: a one-page list of which rules transfer to a shared room (ownership, verbs as permissions, parent inheritance). Gap: the TOC was fetched; the bodies were not.
-2. **Read Eggdrop's partyline and script hooks.** Output: how a room bot is scripted and where it could be sandboxed. Legal (GPL). Gap: only a snippet was read.
-3. **Read the Hermes source, not the docs, for worker lifecycle.** Confirm the ThreadPoolExecutor claim in code and find how `background=true` is set. Gap: all Hermes claims here are from docs.
-4. **Read the A2A spec §§3.4–3.5 and §4.1 in full**, covering Subscribe to Task and push-notification auth. Gap: §3.4 was summarized from a fetch that stopped at 100k characters.
-5. **Confirm the RFC 1459 NOTICE text from a primary copy** (not a mailing-list quote). Gap: the rule is from a snippet and errata.
-6. **Usenet moderated groups and the 1980 history.** Gap: search returned nothing on moderated groups.
-7. **Editors and mail as agent tools.** ed/vi/Emacs as editing protocols; maildir and procmail as deposit-and-filter. Output: which edit or filter rules a seat could reuse.
-8. **talk / write / wall / biff** as presence and notification ancestors. Output: the minimal notification semantics our deposit, nudge, and wake layers should copy.
-9. **Stale and timeout detection on past Hall logs** (carry-over from the addendum). Output: whether the no-progress rule would have fired.
-10. **Human-facing floor control** in voice and chat systems (carry-over). Last, per Justin's ordering: AI-centric foundation first.
-
-11. **Pin down verb lookup through the parent chain** in LambdaMOO (the manual's ProgrammersManual_7 body and the server source). Output: confirmed or refuted; decides whether a seat can inherit a tool.
-12. **Decide the ambiguous-name rule.** Our bare-name rule guesses on a tie; MOO returns an explicit ambiguous object. Output: a design choice for Justin's table (decision, not research).
+1. **Read the Hermes worker and delegation code to the end.** Specifically: how `delegate_task` from inside a managed worker is hosted (thread or process), whether the depth limit and blocklist are enforced in code, and how `background=true` is parsed. Depth so far: 6 hops, but the delegation-inside-worker path is not traced. Output: one page on "where a delegated child actually runs."
+2. **Trace the managed-worker admission path.** `gateway/session_worker_reservation.py`, `session_worker_spawn.py`, and `agent/managed_worker.py` framing. Output: the minimum protocol a seat-worker needs (spawn, control pipe, framed events, durable outcome). This is the direct design input for the seat foundation.
+3. **Eggdrop partyline and autoscripts, one more hop.** Open `using/botnet.html` and the scripting API pages to see how scripts are isolated and how the botnet propagates routing. Depth so far: 3.
+4. **A2A spec, §§3.4–3.5 and §4.1, in raw text.** Fetch with `curl` and extract, not WebFetch. Depth so far: summary only.
+5. **Re-verify the Hermes depth and blocklist in code**, then close the "unverified in code" tag in FINDINGS.md section 2.
+6. **Usenet and the 1980 history, raw.** Open RFC 850 in full (curl) and one moderated-newsgroup history source. Depth so far: snippet only.
+7. **Unix pipes, raw.** The McIlroy and Thompson accounts from a primary history source. Depth so far: snippet only.
+8. **talk, write, wall, biff, raw.** Man pages or source for the notification semantics. Depth so far: none.
+9. **Editors and mail as agent tools.** ed, maildir, procmail. Depth so far: none.
+10. **Decide the ambiguous-name rule** (a table decision, not research): tie → guess (current) or tie → `ambiguous` (MOO precedent).
+11. **Stale and timeout detection on past Hall logs** (carried over).
+12. **Human-facing floor control in voice and chat** (last, per Justin's ordering).
