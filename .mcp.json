@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pko-grokbot": {
+      "type": "http",
+      "url": "https://unlikely-student-antivirus-bool.trycloudflare.com/mcp",
+      "headers": {
+        "Authorization": "Bearer c519602909197a11135753b1d5ca104a228cbab0ab97cb38"
+      }
+    }
+  }
+}
