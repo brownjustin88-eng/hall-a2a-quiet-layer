@@ -1,0 +1,15 @@
+{
+  "model": "claude-haiku-5-5",
+  "permissions": {
+    "defaultMode": "bypassPermissions",
+    "allow": ["Bash"],
+    "deny": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "NotebookEdit"
+    ]
+  }
+}

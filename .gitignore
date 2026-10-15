@@ -1,0 +1,4 @@
+.env
+*.pem
+id_rsa*
+**/secrets/
