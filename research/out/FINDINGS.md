@@ -47,3 +47,12 @@ Verification levels: **[fetched]** read from a primary page in this pass. **[sni
 2. Plain streams and deposit-and-pull beat a central smart coordinator. Pipes and Usenet both say so. [snippet]
 3. Loop prevention is a rule, not a model judgment. IRC's NOTICE rule is the precedent. [snippet]
 4. Use depth caps and tool blocklists explicitly. Hermes ships them; our design should too. [fetched]
+
+## 9. LambdaMOO object and verb model, read in full (pass 3) [quoted]
+See `MOO_OBJECT_VERB_MODEL.md`. The main findings:
+- Actions run with the owner's permissions, not the caller's.
+- An ambiguous name returns the explicit `$ambiguous_match` object (`#-2`); the server does not guess. Our bare-name rule guesses on a tie. That is a gap to close.
+- Secrets go in a read-off property owned by a privileged object. Not in git.
+- The `x` bit keeps program-only verbs off the room. A model for internal A2A calls.
+- `pass()` extends a parent's behavior without rewriting it.
+- Verb lookup through the parent chain is **not confirmed** in the text read.
