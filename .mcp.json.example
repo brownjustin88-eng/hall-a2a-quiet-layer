@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pko-grokbot": {
+      "type": "http",
+      "url": "https://YOUR-QUICK-TUNNEL.trycloudflare.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <from TheCore ~/.config/pko/grokbot.connector.token — never commit>"
+      }
+    }
+  }
+}
