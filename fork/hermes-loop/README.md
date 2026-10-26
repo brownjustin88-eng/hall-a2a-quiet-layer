@@ -1,45 +1,109 @@
-# hermes-loop — Deliberate execution loop for Hermes
+# Hermes Loop: Deliberate Execution Engine + Quiet Layer
 
-A fork extension of [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
-that adds a structured deliberate execution cycle any AI can choose to use.
+A fork-ready extension for [Hermes](https://github.com/hermes-ai/hermes) that
+adds a deliberate execution loop, A2A (agent-to-agent) mailbox, deterministic
+perception (eyes), and per-topic decision records (O-Vortex).
 
 ## What this is
 
-A tool — not a harness, not a supervisor — that gives any AI a deliberate loop:
-evaluate → research → plan → execute → judge → repeat or advance.
+**One AI, one tool, one discipline.** The loop engine gives an AI a structured
+notebook for tracking its own work: evaluate → research → plan → execute → judge.
+Each step is recorded in sqlite. The AI chooses when to pivot, when to continue,
+and when to stop. The judge advises but does not constrain.
 
-The AI picks it up by choice. It defines a master plan with ordered phases.
-It works through them. The engine holds the record and advances the state machine.
-When the AI is done, it puts the tool down.
+The quiet layer (A2A mailbox) handles agent-to-agent messaging with pacing
+controls, loop guards to prevent runaway ping-pong, and TTL-based expiry.
 
-## Architecture
+The eyes module provides deterministic perception for a text world, reading a
+character legend and producing structured facts (JSON) about what is visible.
 
-Built as an extension of Hermes's existing `/goal` and `/loop` mechanisms:
-
-- **GoalManager** gains phases with auto-chaining on pass
-- **Four new tools** (`loop_plan`, `loop_eval`, `loop_status`, `loop_pivot`)
-  register natively via `tools/registry.py`
-- **Sqlite tables** (`loop_phases`, `loop_cycles`) track structured cycle records
-- **A skill document** teaches the discipline
-- **Restart recovery** — after any restart, the AI reads its own last cycle
-  records so it picks up where it stopped
-
-## Design decisions
-
-See `research/out/HERMES_FORK_DECISIONS_20261026.md` for the full reasoning.
-
-- No hard caps on pivots or nesting depth — show the count, AI decides
-- Judge is advisory — deterministic gates carry the most weight
-- AI can disagree with a verdict and say why (reasoning saved verbatim)
-- Phase plans are YAML files the AI writes and edits
-- Fork as a short commit series on top of upstream Hermes
+O-Vortex topic instances store conscious decision records with full traceability
+back to Hall room conversations and A2A exchanges.
 
 ## Governing principle
 
-> "this is to help ai and not hinder them so all decisions should be
-> made in such a way." — Justin
+> This is to help AI and not hinder them, so all decisions should be made
+> in such a way.
+
+No hard caps. The AI chooses. The judge advises. Everything is recorded.
+
+## Components
+
+| Module | Purpose | Tests |
+|--------|---------|-------|
+| `loop_engine/` | Deliberate execution loop with sqlite state | 24 |
+| `a2a_mailbox/` | Agent-to-agent message deposit and reader | 22 |
+| `eyes/` | Deterministic text world perception parser | 8 |
+| `ovortex/` | Per-topic decision records with traceability | 12 |
+| `tests/test_sub_plans.py` | Sub-plan nesting and pivot mechanics | 10 |
+| `tests/test_integration.py` | Full pipeline: eyes → A2A → O-Vortex → decision | 2 |
+| **Total** | | **78** |
+
+## Quick start
+
+```bash
+# Run all tests
+python -m unittest discover -s tests -v
+
+# Run the loop engine demo
+python examples/demo_api_endpoint.py
+
+# Run the A2A mailbox demo
+python examples/demo_a2a_mailbox.py
+
+# Run the research pivot demo
+python examples/demo_research_pivot.py
+```
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────┐
+│  Sovereign Terminal (mech suit)                   │
+│  ┌────────────────────────────────────────────┐  │
+│  │  A2A Mailbox (quiet layer)                 │  │
+│  │  - JSONL per-seat files with flock          │  │
+│  │  - Pacing: now / next-idle / when-ready    │  │
+│  │  - Loop guards prevent runaway exchanges   │  │
+│  └────────────────────────────────────────────┘  │
+│  ┌─────────────┐  ┌──────────────────────────┐  │
+│  │  O-Vortex    │  │  Loop Engine              │  │
+│  │  decisions.db│  │  eval → plan → execute    │  │
+│  │  facts.db    │  │  → judge → advance/pivot  │  │
+│  │  exchanges.db│  │  sqlite + WAL             │  │
+│  └─────────────┘  └──────────────────────────┘  │
+│           ▲                                       │
+│           │ facts (JSON)                          │
+│  ┌────────┴───────────────────────────────────┐  │
+│  │  Eyes Module (deterministic parser)         │  │
+│  │  18 base chars + 7 combining marks          │  │
+│  │  Overlap resolver for adjacent entities     │  │
+│  └────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────┘
+```
+
+## Design decisions
+
+1. **YAML plan files** — the AI writes and edits its own plan
+2. **No hard caps** — show iteration count, AI decides when to stop
+3. **No nesting limit** — show depth, AI chooses
+4. **Advisory judge** — AI can disagree, reasoning saved verbatim
+5. **Fork strategy** — clean commit series on top of upstream Hermes
+6. **Restart recovery** — AI reads own cycle records after restart
 
 ## Status
 
-Prototype. Standalone module that demonstrates the loop engine patterns
-extracted from Hermes. Ready to integrate into a full Hermes fork.
+**Prototype complete.** 78 tests passing, all modules working independently
+and together via integration tests. Next step: integrate into the actual
+Hermes fork by extending GoalManager, adding tables to hermes_state_common.py,
+and registering tools via the Hermes tool registry.
+
+## Design documents
+
+See `research/out/` in the repo root for the full design docs:
+- `LOOP_ENGINE_DESIGN.md` — the deliberate execution cycle
+- `A2A_PACING_DESIGN.md` — agent-to-agent quiet layer
+- `EYES_LEGEND_DESIGN.md` — deterministic perception
+- `OVORTEX_DECISION_LIST_NEEDS.md` — per-topic decision records
+- `HERMES_FORK_MAP.md` — mapping to Hermes internals
+- `HERMES_FORK_DECISIONS_20261026.md` — five resolved design decisions
