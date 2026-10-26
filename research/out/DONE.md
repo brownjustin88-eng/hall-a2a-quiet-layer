@@ -48,12 +48,12 @@ Full clone read at `/tmp/hermes-full/` (21k files, every claim verified [raw]).
 
 ## Follow-up list
 
-1. Fork Hermes and extend GoalManager with phase-aware evaluation (the core
-   change: ~300 lines in goals.py).
-2. Add loop_phases and loop_cycles tables to hermes_state_common.py.
-3. Register 4 loop_engine tools (plan, eval, status, pivot) via tools/registry.
-4. Write deliberate-loop skill document (skills/deliberate-loop/SKILL.md).
-5. Extend judge prompt with phase criteria and advance_phase/pivot verdicts.
+1. ~~Fork Hermes and extend GoalManager with phase-aware evaluation (the core
+   change: ~300 lines in goals.py).~~ ✅ DONE (hermes_ext/goal_phases.py — PhaseManager, PhasedGoalState)
+2. ~~Add loop_phases and loop_cycles tables to hermes_state_common.py.~~ ✅ DONE (hermes_ext/schema.py)
+3. ~~Register 4 loop_engine tools (plan, eval, status, pivot) via tools/registry.~~ ✅ DONE (hermes_ext/tools.py)
+4. ~~Write deliberate-loop skill document (skills/deliberate-loop/SKILL.md).~~ ✅ DONE (hermes_ext/skills/deliberate-loop/SKILL.md)
+5. ~~Extend judge prompt with phase criteria and advance_phase/pivot verdicts.~~ ✅ DONE (hermes_ext/judge_prompts.py)
 6. ~~Prototype A2A mailbox deposit and reader.~~ ✅ DONE (a2a_mailbox/ — 22 tests, MCP server, demo)
 7. ~~Build the eyes module deterministic parser against the starter legend.~~ ✅ DONE
 8. ~~Run the seven pre-registered eyes tests.~~ ✅ DONE (8 tests passing)

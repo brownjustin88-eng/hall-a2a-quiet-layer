@@ -1,0 +1,290 @@
+"""Tests for hermes_ext — phase-aware GoalManager, tools, and judge prompts.
+
+Tests the Hermes fork extensions that implement the deliberate loop.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from hermes_ext.schema import init_loop_db
+from hermes_ext.goal_phases import (
+    PhaseSpec, PhasedGoalState, PhaseManager, CycleRecord,
+)
+from hermes_ext.tools import (
+    ALL_SCHEMAS, TOOLSET_ENTRY, make_handlers,
+)
+from hermes_ext.judge_prompts import (
+    PHASE_JUDGE_SYSTEM_PROMPT,
+    format_phase_judge_prompt,
+    format_continuation_prompt,
+    format_advance_prompt,
+    format_pivot_prompt,
+    format_restart_prompt,
+)
+
+
+class TestSchema(unittest.TestCase):
+    def test_creates_tables(self):
+        with tempfile.NamedTemporaryFile(suffix=".db") as f:
+            conn = init_loop_db(f.name)
+            tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()}
+            self.assertIn("loop_phases", tables)
+            self.assertIn("loop_cycles", tables)
+            conn.close()
+
+    def test_idempotent(self):
+        with tempfile.NamedTemporaryFile(suffix=".db") as f:
+            conn = init_loop_db(f.name)
+            from hermes_ext.schema import init_loop_schema
+            init_loop_schema(conn)
+            conn.close()
+
+
+class TestPhasedGoalState(unittest.TestCase):
+    def test_no_phases(self):
+        state = PhasedGoalState()
+        self.assertFalse(state.has_phases)
+        self.assertIsNone(state.current_phase)
+        self.assertFalse(state.is_final_phase)
+
+    def test_with_phases(self):
+        specs = [PhaseSpec("design", "decide shape"), PhaseSpec("build"), PhaseSpec("test")]
+        state = PhasedGoalState(phases=specs)
+        self.assertTrue(state.has_phases)
+        self.assertEqual(state.current_phase.name, "design")
+        self.assertFalse(state.is_final_phase)
+
+    def test_final_phase(self):
+        specs = [PhaseSpec("only-phase")]
+        state = PhasedGoalState(phases=specs, current_phase_index=0)
+        self.assertTrue(state.is_final_phase)
+
+    def test_round_trip(self):
+        specs = [PhaseSpec("a", "criteria-a", ["gate1"]), PhaseSpec("b")]
+        state = PhasedGoalState(phases=specs, current_phase_index=1, pivot_count=2, cycle_count=5)
+        d = state.to_dict()
+        restored = PhasedGoalState.from_dict(d)
+        self.assertEqual(restored.current_phase_index, 1)
+        self.assertEqual(restored.pivot_count, 2)
+        self.assertEqual(restored.phases[0].gates, ["gate1"])
+
+
+class TestPhaseManager(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.conn = init_loop_db(self.tmp.name)
+        self.pm = PhaseManager(self.conn)
+        self.specs = [
+            PhaseSpec("design", "decide shape"),
+            PhaseSpec("build", "write code", ["mypy"]),
+            PhaseSpec("test", "pass tests", ["pytest"]),
+        ]
+
+    def tearDown(self):
+        self.conn.close()
+        os.unlink(self.tmp.name)
+
+    def test_init_phases(self):
+        state = self.pm.init_phases("goal-1", self.specs)
+        self.assertEqual(state.current_phase_index, 0)
+        phases = self.pm.get_phases("goal-1")
+        self.assertEqual(len(phases), 3)
+        self.assertEqual(phases[0].status, "active")
+        self.assertEqual(phases[1].status, "pending")
+
+    def test_advance_phase(self):
+        state = self.pm.init_phases("goal-1", self.specs)
+        advanced = self.pm.advance_phase("goal-1", state)
+        self.assertTrue(advanced)
+        self.assertEqual(state.current_phase_index, 1)
+        phases = self.pm.get_phases("goal-1")
+        self.assertEqual(phases[0].status, "completed")
+        self.assertEqual(phases[1].status, "active")
+
+    def test_advance_past_final(self):
+        state = self.pm.init_phases("goal-1", [PhaseSpec("only")])
+        advanced = self.pm.advance_phase("goal-1", state)
+        self.assertFalse(advanced)
+
+    def test_pivot_phase(self):
+        state = self.pm.init_phases("goal-1", self.specs)
+        self.pm.pivot_phase("goal-1", state, "approach A failed")
+        self.assertEqual(state.pivot_count, 1)
+        phases = self.pm.get_phases("goal-1")
+        self.assertEqual(phases[0].status, "active")
+        cycles = self.pm.get_cycles("goal-1")
+        self.assertEqual(len(cycles), 1)
+        self.assertEqual(cycles[0]["verdict"], "pivot")
+
+    def test_record_and_get_cycles(self):
+        state = self.pm.init_phases("goal-1", self.specs)
+        self.pm.record_cycle(CycleRecord(
+            goal_id="goal-1", phase_index=0, cycle_num=1, step="evaluate",
+            eval_json=json.dumps({"observations": "codebase is clean"}),
+        ))
+        self.pm.record_cycle(CycleRecord(
+            goal_id="goal-1", phase_index=0, cycle_num=1, step="plan",
+            plan_json=json.dumps({"action": "create schema"}),
+        ))
+        cycles = self.pm.get_cycles("goal-1", phase_index=0)
+        self.assertEqual(len(cycles), 2)
+
+    def test_get_status(self):
+        state = self.pm.init_phases("goal-1", self.specs)
+        state.cycle_count = 3
+        status = self.pm.get_status("goal-1", state)
+        self.assertEqual(status["total_phases"], 3)
+        self.assertEqual(status["current_phase"], "design")
+        self.assertEqual(status["cycle_count"], 3)
+
+    def test_full_lifecycle(self):
+        """Walk through all three phases to completion."""
+        state = self.pm.init_phases("goal-1", self.specs)
+        self.pm.advance_phase("goal-1", state)
+        self.assertEqual(state.current_phase.name, "build")
+        self.pm.advance_phase("goal-1", state)
+        self.assertEqual(state.current_phase.name, "test")
+        self.assertFalse(self.pm.advance_phase("goal-1", state))
+        phases = self.pm.get_phases("goal-1")
+        completed = [p for p in phases if p.status == "completed"]
+        self.assertEqual(len(completed), 2)
+
+
+class TestTools(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.conn = init_loop_db(self.tmp.name)
+        self.pm = PhaseManager(self.conn)
+        self.specs = [PhaseSpec("design", "decide"), PhaseSpec("build")]
+        self.state = self.pm.init_phases("goal-1", self.specs)
+        self.handlers = make_handlers(
+            self.pm,
+            lambda: ("goal-1", self.state),
+        )
+
+    def tearDown(self):
+        self.conn.close()
+        os.unlink(self.tmp.name)
+
+    def test_schemas_valid(self):
+        for s in ALL_SCHEMAS:
+            self.assertIn("name", s)
+            self.assertIn("input_schema", s)
+            self.assertIn("type", s["input_schema"])
+
+    def test_toolset_entry(self):
+        self.assertIn("loop_engine", TOOLSET_ENTRY)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 4)
+
+    def test_loop_eval(self):
+        result = self.handlers["loop_eval"]({"observations": "looks good", "confidence": 0.8})
+        self.assertTrue(result["recorded"])
+        self.assertEqual(result["phase"], "design")
+        self.assertEqual(self.state.cycle_count, 1)
+
+    def test_loop_plan(self):
+        self.state.cycle_count = 1
+        result = self.handlers["loop_plan"]({"action": "create schema", "reasoning": "foundation first"})
+        self.assertTrue(result["recorded"])
+
+    def test_loop_status(self):
+        self.handlers["loop_eval"]({"observations": "start"})
+        result = self.handlers["loop_status"]({})
+        self.assertEqual(result["current_phase"], "design")
+        self.assertIn("recent_cycles", result)
+
+    def test_loop_pivot(self):
+        result = self.handlers["loop_pivot"]({"reason": "approach A too complex"})
+        self.assertTrue(result["pivoted"])
+        self.assertEqual(result["pivot_count"], 1)
+
+    def test_no_active_goal(self):
+        handlers = make_handlers(self.pm, lambda: (None, None))
+        result = handlers["loop_eval"]({"observations": "test"})
+        self.assertIn("error", result)
+
+
+class TestJudgePrompts(unittest.TestCase):
+    def test_system_prompt_has_verdicts(self):
+        for v in ["done", "advance_phase", "continue", "pivot", "blocked", "wait"]:
+            self.assertIn(v, PHASE_JUDGE_SYSTEM_PROMPT)
+
+    def test_format_judge_prompt(self):
+        text = format_phase_judge_prompt(
+            goal="build API",
+            phase_name="design",
+            phase_index=0,
+            total_phases=3,
+            phase_criteria="route shape decided",
+            gates=["mypy"],
+            cycles=[{"cycle_num": 1, "step": "evaluate", "verdict": None}],
+            pivot_count=0,
+            last_response="I've reviewed the codebase.",
+        )
+        self.assertIn("design", text)
+        self.assertIn("1/3", text)
+        self.assertIn("route shape decided", text)
+        self.assertIn("mypy", text)
+
+    def test_format_continuation(self):
+        text = format_continuation_prompt(
+            goal="build API",
+            phase_name="design",
+            phase_index=0,
+            total_phases=3,
+            phase_criteria="decide shape",
+            verdict="continue",
+            reason="not done yet",
+        )
+        self.assertIn("phase 1 of 3", text)
+        self.assertIn("continue", text)
+
+    def test_format_advance(self):
+        text = format_advance_prompt(
+            goal="build API",
+            prev_phase_name="design",
+            prev_phase_index=0,
+            phase_name="build",
+            phase_index=1,
+            total_phases=3,
+            phase_criteria="write code",
+        )
+        self.assertIn("COMPLETE", text)
+        self.assertIn("build", text)
+
+    def test_format_pivot(self):
+        text = format_pivot_prompt(
+            goal="build API",
+            phase_name="design",
+            phase_index=0,
+            phase_criteria="decide shape",
+            pivot_reason="approach A too complex",
+            pivot_count=1,
+        )
+        self.assertIn("PIVOT", text)
+        self.assertIn("approach A too complex", text)
+
+    def test_format_restart(self):
+        text = format_restart_prompt(
+            goal="build API",
+            phase_name="build",
+            phase_index=1,
+            total_phases=3,
+            phase_criteria="write code",
+            pivot_count=0,
+            cycle_count=5,
+            cycles=[{"cycle_num": 5, "step": "plan", "verdict": None}],
+        )
+        self.assertIn("resuming after a restart", text)
+        self.assertIn("Phase 2 of 3", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

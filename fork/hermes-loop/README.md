@@ -107,3 +107,33 @@ See `research/out/` in the repo root for the full design docs:
 - `OVORTEX_DECISION_LIST_NEEDS.md` — per-topic decision records
 - `HERMES_FORK_MAP.md` — mapping to Hermes internals
 - `HERMES_FORK_DECISIONS_20261026.md` — five resolved design decisions
+
+## Hermes Fork Extensions (`hermes_ext/`)
+
+The `hermes_ext/` directory contains production-grade extensions ready to merge
+into a Hermes fork. These follow exact Hermes patterns (GoalState fields,
+registry API, state_meta persistence, judge prompts):
+
+| Module | Purpose | Tests |
+|--------|---------|-------|
+| `hermes_ext/schema.py` | `loop_phases` + `loop_cycles` sqlite tables | 2 |
+| `hermes_ext/goal_phases.py` | PhaseManager, PhasedGoalState, CycleRecord | 10 |
+| `hermes_ext/tools.py` | 4 tools: loop_eval, loop_plan, loop_status, loop_pivot | 7 |
+| `hermes_ext/judge_prompts.py` | Phase-aware judge + 5 continuation templates | 7 |
+| `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI | — |
+
+**Total tests: 104** (78 prototype + 26 hermes_ext).
+
+### Fork integration path
+
+To merge into a real Hermes fork:
+
+1. Append `hermes_ext/schema.py` tables to `hermes_state_common.py` SCHEMA_SQL
+2. Add PhasedGoalState fields to GoalState in `hermes_cli/goals.py`
+3. Merge PhaseManager methods into GoalManager
+4. Copy `hermes_ext/tools.py` to `tools/loop_engine.py`, register at import time
+5. Add `TOOLSET_ENTRY` to `toolsets.py` TOOLSETS dict
+6. Add judge prompt templates to `hermes_cli/goals.py`
+7. Copy skill doc to `skills/deliberate-loop/SKILL.md`
+
+All extensions are additive — no existing Hermes behavior changes.
