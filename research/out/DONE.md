@@ -54,7 +54,7 @@ Full clone read at `/tmp/hermes-full/` (21k files, every claim verified [raw]).
 3. Register 4 loop_engine tools (plan, eval, status, pivot) via tools/registry.
 4. Write deliberate-loop skill document (skills/deliberate-loop/SKILL.md).
 5. Extend judge prompt with phase criteria and advance_phase/pivot verdicts.
-6. Prototype A2A mailbox deposit and reader.
+6. ~~Prototype A2A mailbox deposit and reader.~~ ✅ DONE (a2a_mailbox/ — 22 tests, MCP server, demo)
 7. Build the eyes module deterministic parser against the starter legend.
 8. Run the seven pre-registered eyes tests.
 9. Prototype the O-Vortex topic instance with decisions.db schema.
