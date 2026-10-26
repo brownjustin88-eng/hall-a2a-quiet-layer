@@ -63,4 +63,4 @@ Full clone read at `/tmp/hermes-full/` (21k files, every claim verified [raw]).
 12. ~~Design cost awareness for the loop engine (thresholds unknown).~~ ✅ DONE (COST_AWARENESS_DESIGN.md)
 13. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
 14. Decide the ambiguous-name rule (carried from pass 4).
-15. Design the mech-suit sovereign terminal wrapper.
+15. ~~Design the mech-suit sovereign terminal wrapper.~~ ✅ DONE
