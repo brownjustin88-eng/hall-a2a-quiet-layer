@@ -323,3 +323,33 @@ No new dependencies. The footprint ladder says this is right.
 
 *This mapping was built from direct reading of the Hermes source.
 Every claim is tagged [raw] — verified against the actual code.*
+
+---
+
+## Decisions resolved (2026-10-26)
+
+All five decisions resolved by Justin and Grok Bot. Full reasoning in
+`HERMES_FORK_DECISIONS_20261026.md`. Summary:
+
+1. **Phase syntax** → YAML/markdown plan file the AI writes and edits.
+   `/goal --plan path/to/plan.yaml`. Inline list only for quick starts.
+2. **Pivot depth** → No hard cap. Show the count. AI decides.
+3. **Nesting depth** → No hard limit. Show depth in `loop_status`.
+   Fix the 30-min wait-barrier cap first (make it renewable).
+4. **Judge model** → Existing auxiliary judge, advisory role only.
+   Deterministic gates carry the most weight. AI can disagree and say why.
+   Judge reasoning saved verbatim.
+5. **Fork strategy** → Fork the repo. Short commit series on top of upstream.
+   New tools and skill in their own files.
+
+**Addition (agreed):** Restart recovery. After restart or memory reset,
+the AI reads its own last cycle records and current phase via `loop_status`
+or automatically in the first continuation prompt. Know-how survives memory
+loss because it's in the sqlite ledger.
+
+**Governing principle (Justin):** "this is to help ai and not hinder them
+so all decisions should be made in such a way."
+
+Status: **Ready to build.** Next step: fork the Hermes repo, extend
+goals.py with phases and chaining, add the four loop_engine tools,
+write the skill document.
