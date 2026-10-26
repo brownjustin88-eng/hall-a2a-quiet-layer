@@ -1,6 +1,6 @@
 # DONE — Hermes A2A, Eyes, O-Vortex, Loop Engine
 
-**Date:** 2026-10-26 (updated from 2026-10-19)
+**Date:** 2026-10-26 (updated: single-AI model revision)
 **Branch:** claude/grok-bot-access-probe-uq1zhw
 
 ## Summary
@@ -27,15 +27,19 @@ by choice and uses it to iterate until the work is actually done.
    lines.
 
 4. **LOOP_ENGINE_DESIGN.md** — A deliberate execution cycle as an MCP server.
-   Master plan with ordered phases that chain on pass. Each phase runs a loop:
-   evaluate → research → plan → execute → judge → back to evaluate. Sub-task
-   branching (same loop nested). Built on Hermes patterns (worker spawn, durable
-   ledger, completion queue, goal-as-first-class) without forking Hermes.
-   Revised with direct source reading: managed_worker.py (single-turn by design,
-   line 307), async_delegation.py (goal field at line 877, nobody checks if goal
-   was achieved), session_managed_worker.py (gateway spawns workers, line 466).
-   The engine adds what Hermes doesn't have: the loop that asks "did this
-   actually achieve the goal?"
+   One AI, one tool, one discipline. The engine is a notebook and state machine —
+   it records what the AI did and advances through phases. The AI does all the
+   thinking, researching, executing, and judging. No workers, no delegation, no
+   child processes. Master plan with ordered phases that chain on pass. Each
+   phase runs a loop: evaluate → research → plan → execute → judge → back to
+   evaluate. Sub-task branching (same loop nested, depth cap 4). Learns from
+   Hermes patterns (durable sqlite ledger, goal as first-class data, crash
+   recovery from the record) without copying Hermes architecture. Built for any
+   AI to use efficiently.
+
+   **Key revision (2026-10-26):** Removed all worker/dispatch references per
+   Justin's direction: "we replace workers, with just the ai doing it. no other
+   ai, just the one who uses what we build here for any ai to use efficiently."
 
 ### Source files
 
@@ -50,11 +54,9 @@ line throughout the designs.
 3. Build the eyes module deterministic parser against the starter legend.
 4. Run the seven pre-registered eyes tests.
 5. Prototype the O-Vortex topic instance with decisions.db schema.
-6. Trace the Hermes gateway admission path (session_worker_spawn.py) to
-   understand how the loop engine could dispatch to Hermes workers.
-7. Test sub-plan nesting and rollup.
-8. Test pivot mechanics (add/remove/reorder phases with in-progress sub-tasks).
-9. Design cost awareness for the loop engine (thresholds unknown).
-10. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
-11. Decide the ambiguous-name rule (carried from pass 4).
-12. Design the mech-suit sovereign terminal wrapper.
+6. Test sub-plan nesting and rollup.
+7. Test pivot mechanics (add/remove/reorder phases with in-progress sub-tasks).
+8. Design cost awareness for the loop engine (thresholds unknown).
+9. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
+10. Decide the ambiguous-name rule (carried from pass 4).
+11. Design the mech-suit sovereign terminal wrapper.
