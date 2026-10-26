@@ -59,6 +59,7 @@ class InsightRecord:
     insight: str
     tags: list[str] = field(default_factory=list)
     is_live: bool = False
+    superseded_by: int | None = None
     timestamp: float = 0.0
 
 
@@ -205,50 +206,70 @@ class PhaseManager:
             record.timestamp = time.time()
         cur = self.conn.execute(
             "INSERT INTO loop_insights "
-            "(goal_id, phase_name, insight, tags, is_live, timestamp) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "(goal_id, phase_name, insight, tags, is_live, superseded_by, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (record.goal_id, record.phase_name, record.insight,
              json.dumps(record.tags), 1 if record.is_live else 0,
-             record.timestamp),
+             record.superseded_by, record.timestamp),
         )
         self.conn.commit()
         return cur.lastrowid
 
     def get_insights(self, goal_id: str = None, tags: list[str] = None,
-                     live_only: bool = False, limit: int = 50) -> list[dict]:
-        clauses = []
-        params = []
+                     live_only: bool = False, active_only: bool = True,
+                     query: str = None, limit: int = None) -> list[dict]:
+        clauses: list[str] = []
+        params: list = []
         if goal_id:
             clauses.append("goal_id = ?")
             params.append(goal_id)
         if live_only:
             clauses.append("is_live = 1")
+        if active_only:
+            clauses.append("superseded_by IS NULL")
         if tags:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
                 params.append(f'%"{tag}"%')
-            clauses.append(f"({' OR '.join(tag_clauses)})")
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            clauses.append("(" + " OR ".join(tag_clauses) + ")")
+        if query:
+            clauses.append("insight LIKE ?")
+            params.append(f"%{query}%")
+        where = "WHERE " + " AND ".join(clauses) if clauses else ""
+        limit_sql = ""
+        if limit is not None:
+            limit_sql = " LIMIT ?"
+            params.append(limit)
         rows = self.conn.execute(
-            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC LIMIT ?",
-            params + [limit],
+            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC{limit_sql}",
+            params,
         ).fetchall()
         return [dict(r) for r in rows]
 
     def get_cross_task_insights(self, exclude_goal_id: str = None,
-                                live_only: bool = True, limit: int = 20) -> list[dict]:
-        clauses = []
-        params = []
+                                live_only: bool = True, active_only: bool = True,
+                                query: str = None, limit: int = None) -> list[dict]:
+        clauses: list[str] = []
+        params: list = []
         if exclude_goal_id:
             clauses.append("goal_id != ?")
             params.append(exclude_goal_id)
         if live_only:
             clauses.append("is_live = 1")
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        if active_only:
+            clauses.append("superseded_by IS NULL")
+        if query:
+            clauses.append("insight LIKE ?")
+            params.append(f"%{query}%")
+        where = "WHERE " + " AND ".join(clauses) if clauses else ""
+        limit_sql = ""
+        if limit is not None:
+            limit_sql = " LIMIT ?"
+            params.append(limit)
         rows = self.conn.execute(
-            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC LIMIT ?",
-            params + [limit],
+            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC{limit_sql}",
+            params,
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -267,6 +288,29 @@ class PhaseManager:
                 (goal_id, limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def supersede_insight(self, old_id: int, new_insight: str,
+                         tags: list[str] = None, goal_id: str = "",
+                         phase_name: str = "", is_live: bool = True) -> int:
+        """Record a new insight that supersedes an older one.
+
+        The old insight is marked with superseded_by pointing to the new one.
+        This creates a chain of refined understanding rather than a flat pile.
+        """
+        record = InsightRecord(
+            goal_id=goal_id,
+            phase_name=phase_name,
+            insight=new_insight,
+            tags=tags or [],
+            is_live=is_live,
+        )
+        new_id = self.record_insight(record)
+        self.conn.execute(
+            "UPDATE loop_insights SET superseded_by = ? WHERE id = ?",
+            (new_id, old_id),
+        )
+        self.conn.commit()
+        return new_id
 
     def get_status(self, goal_id: str, state: PhasedGoalState) -> dict:
         phases = self.get_phases(goal_id)

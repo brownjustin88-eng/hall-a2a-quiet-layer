@@ -187,7 +187,7 @@ def _format_fresh_start(goal: str, state: PhasedGoalState,
     # Cross-task insights from prior work
     if phase_manager and goal_id:
         cross = phase_manager.get_cross_task_insights(
-            exclude_goal_id=goal_id, live_only=True, limit=5
+            exclude_goal_id=goal_id, live_only=True
         )
         if cross:
             lines.append("")

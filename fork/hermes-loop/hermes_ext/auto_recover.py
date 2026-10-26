@@ -115,14 +115,16 @@ class RecoveryBrief:
         try:
             rows = conn.execute(
                 "SELECT insight FROM loop_insights WHERE goal_id = ? "
-                "ORDER BY timestamp DESC LIMIT 10",
+                "AND superseded_by IS NULL "
+                "ORDER BY timestamp DESC",
                 (goal_id,),
             ).fetchall()
             task_insights = [r["insight"] for r in rows]
 
             rows = conn.execute(
                 "SELECT insight FROM loop_insights WHERE goal_id != ? "
-                "AND is_live = 1 ORDER BY timestamp DESC LIMIT 10",
+                "AND is_live = 1 AND superseded_by IS NULL "
+                "ORDER BY timestamp DESC",
                 (goal_id,),
             ).fetchall()
             cross_task = [r["insight"] for r in rows]

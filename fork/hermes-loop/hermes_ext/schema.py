@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS loop_insights (
     insight      TEXT    NOT NULL,
     tags         TEXT    NOT NULL DEFAULT '[]',
     is_live      INTEGER NOT NULL DEFAULT 0,
+    superseded_by   INTEGER,
     timestamp    REAL    NOT NULL
 );
 
@@ -58,11 +59,15 @@ CREATE INDEX IF NOT EXISTS idx_loop_insights_goal
 
 CREATE INDEX IF NOT EXISTS idx_loop_insights_tags
     ON loop_insights(tags);
+
+CREATE INDEX IF NOT EXISTS idx_loop_insights_active
+    ON loop_insights(superseded_by) WHERE superseded_by IS NULL;
 """
 
 LOOP_SCHEMA_MIGRATIONS = [
     "ALTER TABLE loop_cycles ADD COLUMN insight TEXT",
     "ALTER TABLE loop_cycles ADD COLUMN is_live INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE loop_insights ADD COLUMN superseded_by INTEGER",
 ]
 
 

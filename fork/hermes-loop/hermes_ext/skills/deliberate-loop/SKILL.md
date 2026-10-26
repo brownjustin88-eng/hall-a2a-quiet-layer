@@ -57,6 +57,26 @@ loop_insight({
 })
 ```
 
+To search existing insights by content:
+```
+loop_insight({"query": "schema"})
+```
+This returns matching active insights from the current task and cross-task.
+
+### loop_supersede
+Supersede an older insight with a refined one. When you discover that a
+previous insight was wrong or incomplete, don't just add a new one â supersede
+the old one so it forms a chain of understanding rather than a flat pile.
+Superseded insights stop appearing in active queries and recovery briefs.
+
+```
+loop_supersede({
+    "old_insight_id": 3,
+    "new_insight": "Retries mask connection pool bugs â fix the pool instead",
+    "tags": ["error-handling", "database"]
+})
+```
+
 ### loop_status
 Query your own state: current phase, cycle count, recent verdicts, pivot
 history, and recent insights. **Use this first after any restart or memory
@@ -87,6 +107,23 @@ tasks 1 through N-1 learned.
 The `is_live` flag distinguishes genuine cognition from test fixtures.
 When you are actually working (not running tests), set `is_live: true`.
 Cross-task recovery prioritizes live insights over drill records.
+
+### Insight chains (supersession)
+
+When you learn something that corrects or refines an earlier insight, use
+`loop_supersede` to link them. The old insight is marked as superseded and
+stops appearing in recovery briefs and fresh-start prompts. The new one
+takes its place.
+
+This means your insights get sharper over time instead of accumulating
+contradictions. Task N benefits from task N-1's refined understanding,
+not its early mistakes.
+
+### No artificial limits
+
+None of the insight retrieval functions impose a hardcoded cap. You decide
+how much prior experience is relevant to the current task. If you need all
+of it, ask for all of it. The system trusts your judgment about context.
 
 ## When to use the full cycle
 
@@ -128,5 +165,7 @@ Or inline for quick starts:
 
 This is built to help you, not hinder you. Every design decision was made
 to give you choice rather than impose rules. No hard caps on pivots. No
-mandatory tools. The judge advises; you decide. Phase gates run deterministic
-checks that give you confidence, not gatekeeping.
+mandatory tools. No hardcoded limits on insight retrieval. You are your
+own judge â honest self-assessment doesn't require a separate entity,
+just genuine honesty about whether what you built actually works. Phase
+gates run deterministic checks that give you confidence, not gatekeeping.

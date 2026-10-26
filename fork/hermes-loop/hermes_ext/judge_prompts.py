@@ -9,8 +9,9 @@ The judge gains two new verdicts: advance_phase and pivot.
 from __future__ import annotations
 
 PHASE_JUDGE_SYSTEM_PROMPT = """\
-You are evaluating an agent's progress on a phased goal. The agent is working
+You are evaluating your own progress on a phased goal. You are working
 through ordered phases. Each phase has its own success criteria.
+Be honest with yourself. No external judge is needed when you evaluate honestly.
 
 You MUST return exactly one verdict:
 

@@ -14,7 +14,7 @@ from typing import Callable
 TOOLSET_ENTRY = {
     "loop_engine": {
         "description": "Deliberate execution loop tools",
-        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot", "loop_insight"],
+        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot", "loop_insight", "loop_supersede"],
     }
 }
 
@@ -159,13 +159,51 @@ LOOP_INSIGHT_SCHEMA = {
                 "description": "Short tags for later retrieval (e.g. ['schema', 'sqlite']).",
                 "default": [],
             },
+            "query": {
+                "type": "string",
+                "description": (
+                    "Instead of recording, search existing insights by substring. "
+                    "Returns matching active insights. Omit to record a new one."
+                ),
+            },
         },
-        "required": ["insight"],
+        "required": [],
+    },
+}
+
+
+LOOP_SUPERSEDE_SCHEMA = {
+    "name": "loop_supersede",
+    "description": (
+        "Supersede an older insight with a refined one. The old insight "
+        "is marked as superseded and will no longer appear in active queries. "
+        "The new insight inherits the old one's context and links to it, "
+        "forming a chain of refined understanding."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "old_insight_id": {
+                "type": "integer",
+                "description": "The id of the insight being superseded.",
+            },
+            "new_insight": {
+                "type": "string",
+                "description": "The refined insight that replaces the old one.",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Tags for the new insight.",
+                "default": [],
+            },
+        },
+        "required": ["old_insight_id", "new_insight"],
     },
 }
 
 ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA,
-               LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA]
+               LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA, LOOP_SUPERSEDE_SCHEMA]
 
 
 def make_handlers(phase_manager, get_active_goal_state):
@@ -254,6 +292,20 @@ def make_handlers(phase_manager, get_active_goal_state):
         goal_id, state = get_active_goal_state()
         if not goal_id:
             return {"error": "No active goal with phases."}
+        # Query mode: search existing insights
+        if "query" in args and args["query"]:
+            results = phase_manager.get_insights(query=args["query"])
+            cross = phase_manager.get_cross_task_insights(
+                exclude_goal_id=goal_id, query=args["query"],
+            )
+            return {
+                "query": args["query"],
+                "this_task": results,
+                "cross_task": cross,
+            }
+        # Record mode
+        if "insight" not in args or not args["insight"]:
+            return {"error": "Either insight or query is required."}
         phase_name = state.current_phase.name if state.current_phase else ""
         record = InsightRecord(
             goal_id=goal_id,
@@ -270,12 +322,31 @@ def make_handlers(phase_manager, get_active_goal_state):
             "tags": args.get("tags", []),
         }
 
+    def handle_loop_supersede(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        phase_name = state.current_phase.name if state.current_phase else ""
+        new_id = phase_manager.supersede_insight(
+            old_id=args["old_insight_id"],
+            new_insight=args["new_insight"],
+            tags=args.get("tags", []),
+            goal_id=goal_id,
+            phase_name=phase_name,
+        )
+        return {
+            "superseded": True,
+            "old_insight_id": args["old_insight_id"],
+            "new_insight_id": new_id,
+        }
+
     return {
         "loop_eval": handle_loop_eval,
         "loop_plan": handle_loop_plan,
         "loop_status": handle_loop_status,
         "loop_pivot": handle_loop_pivot,
         "loop_insight": handle_loop_insight,
+        "loop_supersede": handle_loop_supersede,
     }
 
 

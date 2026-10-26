@@ -150,6 +150,25 @@ class TestRecoveryBrief(unittest.TestCase):
         self.assertIn("validate seat names", prompt)
 
 
+
+    def test_superseded_excluded_from_recovery(self):
+        self.pm.record_cycle(CycleRecord(
+            goal_id="test-goal", phase_index=0, cycle_num=1, step="evaluate",
+            eval_json=json.dumps({"observations": "working"}),
+            timestamp=time.time(),
+        ))
+        old_id = self.pm.record_insight(InsightRecord(
+            goal_id="test-goal", phase_name="research",
+            insight="retries help with flaky calls", is_live=True,
+        ))
+        self.pm.supersede_insight(
+            old_id, "retries mask pool bugs - fix the pool",
+            goal_id="test-goal", phase_name="research",
+        )
+        brief = RecoveryBrief.from_db(self.conn, "test-goal", "My task")
+        self.assertNotIn("retries help with flaky calls", brief.insights)
+        self.assertIn("retries mask pool bugs - fix the pool", brief.insights)
+
 class TestAutoRecoverConvenience(unittest.TestCase):
     def test_one_call_recovery(self):
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:

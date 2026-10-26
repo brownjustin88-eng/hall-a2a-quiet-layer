@@ -207,6 +207,53 @@ class TestPhaseManager(unittest.TestCase):
         self.assertEqual(len(cross), 1)
         self.assertEqual(cross[0]["insight"], "from task 1")
 
+    def test_supersede_insight(self):
+        self.pm.init_phases("goal-1", self.specs)
+        old_id = self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="design",
+            insight="retries help with flaky calls", is_live=True,
+        ))
+        new_id = self.pm.supersede_insight(
+            old_id, "retries mask connection pool bugs - fix the pool",
+            tags=["database"], goal_id="goal-1", phase_name="build",
+        )
+        self.assertGreater(new_id, old_id)
+        # Active query should only show the new insight
+        active = self.pm.get_insights(goal_id="goal-1", active_only=True)
+        self.assertEqual(len(active), 1)
+        self.assertIn("mask connection pool", active[0]["insight"])
+        # Including superseded should show both
+        all_ins = self.pm.get_insights(goal_id="goal-1", active_only=False)
+        self.assertEqual(len(all_ins), 2)
+
+    def test_get_insights_by_query(self):
+        self.pm.init_phases("goal-1", self.specs)
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="design",
+            insight="schema changes before tool changes", is_live=True,
+        ))
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="build",
+            insight="test first then refactor", is_live=True,
+        ))
+        results = self.pm.get_insights(query="schema")
+        self.assertEqual(len(results), 1)
+        self.assertIn("schema", results[0]["insight"])
+
+    def test_get_insights_no_limit(self):
+        self.pm.init_phases("goal-1", self.specs)
+        for i in range(100):
+            self.pm.record_insight(InsightRecord(
+                goal_id="goal-1", phase_name="design",
+                insight=f"insight number {i}", is_live=True,
+            ))
+        # No limit should return all
+        all_ins = self.pm.get_insights(goal_id="goal-1")
+        self.assertEqual(len(all_ins), 100)
+        # With explicit limit
+        limited = self.pm.get_insights(goal_id="goal-1", limit=5)
+        self.assertEqual(len(limited), 5)
+
 
 class TestTools(unittest.TestCase):
     def setUp(self):
@@ -232,7 +279,7 @@ class TestTools(unittest.TestCase):
 
     def test_toolset_entry(self):
         self.assertIn("loop_engine", TOOLSET_ENTRY)
-        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 5)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 6)
 
     def test_loop_eval(self):
         result = self.handlers["loop_eval"]({"observations": "looks good", "confidence": 0.8})
@@ -278,6 +325,38 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result["insight"], "standalone pattern")
         insights = self.pm.get_insights(goal_id="goal-1")
         self.assertEqual(len(insights), 1)
+
+    def test_loop_supersede(self):
+        # Record an initial insight
+        result = self.handlers["loop_insight"]({
+            "insight": "old understanding",
+            "tags": ["test"],
+        })
+        self.assertTrue(result["recorded"])
+        insights = self.pm.get_insights(goal_id="goal-1")
+        old_id = insights[0]["id"]
+        # Supersede it
+        result = self.handlers["loop_supersede"]({
+            "old_insight_id": old_id,
+            "new_insight": "corrected understanding",
+            "tags": ["test", "refined"],
+        })
+        self.assertTrue(result["superseded"])
+        self.assertEqual(result["old_insight_id"], old_id)
+        # Only new insight should be active
+        active = self.pm.get_insights(goal_id="goal-1", active_only=True)
+        self.assertEqual(len(active), 1)
+        self.assertIn("corrected", active[0]["insight"])
+
+    def test_loop_insight_query_mode(self):
+        self.handlers["loop_insight"]({
+            "insight": "semantic search is better than tags",
+            "tags": ["architecture"],
+        })
+        # Query mode
+        result = self.handlers["loop_insight"]({"query": "semantic"})
+        self.assertIn("query", result)
+        self.assertGreater(len(result["this_task"]), 0)
 
     def test_no_active_goal(self):
         handlers = make_handlers(self.pm, lambda: (None, None))

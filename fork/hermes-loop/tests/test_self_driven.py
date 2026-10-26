@@ -315,5 +315,52 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertEqual(eval_cycles[0]["is_live"], 1)
 
 
+
+    def test_supersede_during_workflow(self):
+        """Supersede an insight mid-workflow — old one disappears from active queries."""
+        self.handlers["loop_eval"]({
+            "observations": "Initial understanding of the pattern",
+            "insight": "retries help with flaky network calls",
+            "is_live": True,
+        })
+        # Get the insight id from the cycle
+        insights = self.pm.get_insights(goal_id="bridge-task")
+        # Record a standalone insight
+        result1 = self.handlers["loop_insight"]({
+            "insight": "thin wrappers are sufficient for bridging",
+            "tags": ["architecture"],
+        })
+        self.assertTrue(result1["recorded"])
+        # Later, discover the wrapper insight was wrong
+        insights = self.pm.get_insights(goal_id="bridge-task")
+        wrapper_insight = [i for i in insights if "thin wrappers" in i["insight"]][0]
+        result2 = self.handlers["loop_supersede"]({
+            "old_insight_id": wrapper_insight["id"],
+            "new_insight": "closures over config are needed, not thin wrappers",
+            "tags": ["architecture", "refined"],
+        })
+        self.assertTrue(result2["superseded"])
+        # Active insights should not include the old one
+        active = self.pm.get_insights(goal_id="bridge-task", active_only=True)
+        active_texts = [i["insight"] for i in active]
+        self.assertNotIn("thin wrappers are sufficient for bridging", active_texts)
+        self.assertIn("closures over config are needed, not thin wrappers", active_texts)
+
+    def test_query_insights_during_workflow(self):
+        """Use query mode to search insights semantically by content."""
+        self.handlers["loop_insight"]({
+            "insight": "schema changes should precede tool changes",
+            "tags": ["ordering"],
+        })
+        self.handlers["loop_insight"]({
+            "insight": "always validate input at system boundaries",
+            "tags": ["validation"],
+        })
+        # Query for schema-related insights
+        result = self.handlers["loop_insight"]({"query": "schema"})
+        self.assertIn("query", result)
+        self.assertEqual(len(result["this_task"]), 1)
+        self.assertIn("schema", result["this_task"][0]["insight"])
+
 if __name__ == "__main__":
     unittest.main()
