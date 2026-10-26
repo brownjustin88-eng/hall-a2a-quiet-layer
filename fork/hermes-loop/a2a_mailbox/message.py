@@ -8,11 +8,15 @@ content, references), loop_guard (novelty_hash, prior_exchange_count).
 
 from __future__ import annotations
 import hashlib
+import re
 import json
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
 from typing import Optional
+
+
+SEAT_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
 @dataclass
@@ -101,8 +105,12 @@ class A2AMessage:
         errors = []
         if not self.from_seat:
             errors.append("missing from_seat")
+        elif not SEAT_NAME_RE.match(self.from_seat):
+            errors.append(f"from_seat must be lowercase-with-hyphens: {self.from_seat}")
         if not self.to_seat:
             errors.append("missing to_seat")
+        elif not SEAT_NAME_RE.match(self.to_seat):
+            errors.append(f"to_seat must be lowercase-with-hyphens: {self.to_seat}")
         if self.kind != "a2a":
             errors.append(f"invalid kind: {self.kind}")
         errors.extend(self.pacing.validate())

@@ -62,5 +62,5 @@ Full clone read at `/tmp/hermes-full/` (21k files, every claim verified [raw]).
 11. ~~Test pivot mechanics (phase failure → re-plan → retry).~~ ✅ DONE (6 tests)
 12. ~~Design cost awareness for the loop engine (thresholds unknown).~~ ✅ DONE (COST_AWARENESS_DESIGN.md)
 13. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
-14. Decide the ambiguous-name rule (carried from pass 4).
+14. ~~Decide the ambiguous-name rule (carried from pass 4).~~ ✅ DONE (AMBIGUOUS_NAME_RULE.md + seat name validation in message.py)
 15. ~~Design the mech-suit sovereign terminal wrapper.~~ ✅ DONE
