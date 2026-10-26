@@ -1,14 +1,14 @@
-# DONE — Hermes A2A, Eyes, O-Vortex, Loop Engine
+# DONE — Hermes A2A, Eyes, O-Vortex, Loop Engine, Fork Map
 
-**Date:** 2026-10-26 (updated: single-AI model revision)
+**Date:** 2026-10-26 (updated: Hermes fork mapping)
 **Branch:** claude/grok-bot-access-probe-uq1zhw
 
 ## Summary
 
-Four deliverables across two sessions. The first three answered the brief
-(BRIEF_20261019_HERMES_A2A_EYES.md). The fourth answers Justin's follow-up:
-a deliberate execution loop as an MCP server, where the AI picks up the tool
-by choice and uses it to iterate until the work is actually done.
+Five deliverables across multiple sessions. The first three answered the brief
+(BRIEF_20261019_HERMES_A2A_EYES.md). The fourth designed the deliberate
+execution loop. The fifth maps that loop onto Hermes's existing /goal and /loop
+mechanisms — the fork plan.
 
 ### Deliverables
 
@@ -26,37 +26,41 @@ by choice and uses it to iterate until the work is actually done.
    needs: own port, own state, sqlite decision records traceable to Hall source
    lines.
 
-4. **LOOP_ENGINE_DESIGN.md** — A deliberate execution cycle as an MCP server.
-   One AI, one tool, one discipline. The engine is a notebook and state machine —
-   it records what the AI did and advances through phases. The AI does all the
-   thinking, researching, executing, and judging. No workers, no delegation, no
-   child processes. Master plan with ordered phases that chain on pass. Each
-   phase runs a loop: evaluate → research → plan → execute → judge → back to
-   evaluate. Sub-task branching (same loop nested, depth cap 4). Learns from
-   Hermes patterns (durable sqlite ledger, goal as first-class data, crash
-   recovery from the record) without copying Hermes architecture. Built for any
-   AI to use efficiently.
+4. **LOOP_ENGINE_DESIGN.md** — The deliberate execution cycle concept. One AI,
+   one tool, one discipline. Master plan with ordered phases that chain on pass.
+   Evaluate → research → plan → execute → judge → loop. Sub-task branching.
+   Learns from Hermes patterns.
 
-   **Key revision (2026-10-26):** Removed all worker/dispatch references per
-   Justin's direction: "we replace workers, with just the ai doing it. no other
-   ai, just the one who uses what we build here for any ai to use efficiently."
+   **Superseded by:** HERMES_FORK_MAP.md — the loop engine is now designed as
+   extensions to Hermes's /goal and /loop, not as a standalone MCP server.
+
+5. **HERMES_FORK_MAP.md** — The fork plan. Maps every deliberate loop concept
+   to an existing Hermes mechanism with specific files, line numbers, and
+   extension points. Shows what to touch (GoalManager phases, judge extensions,
+   4 new tools, 2 new tables, 1 skill doc) and what NOT to touch
+   (conversation_loop.py, turn_tool_round.py, delegation ledger, workers).
+   Follows Hermes's own footprint ladder.
 
 ### Source files
 
-Hermes source excerpts under `sources/hermes/` with README. Cited by file and
-line throughout the designs.
+Hermes source excerpts under `sources/hermes/` with README.
+Full clone read at `/tmp/hermes-full/` (21k files, every claim verified [raw]).
 
 ## Follow-up list
 
-1. Build the minimum viable loop engine: sqlite schema + MCP server skeleton +
-   single non-branching plan with phase chaining.
-2. Prototype A2A mailbox deposit and reader.
-3. Build the eyes module deterministic parser against the starter legend.
-4. Run the seven pre-registered eyes tests.
-5. Prototype the O-Vortex topic instance with decisions.db schema.
-6. Test sub-plan nesting and rollup.
-7. Test pivot mechanics (add/remove/reorder phases with in-progress sub-tasks).
-8. Design cost awareness for the loop engine (thresholds unknown).
-9. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
-10. Decide the ambiguous-name rule (carried from pass 4).
-11. Design the mech-suit sovereign terminal wrapper.
+1. Fork Hermes and extend GoalManager with phase-aware evaluation (the core
+   change: ~300 lines in goals.py).
+2. Add loop_phases and loop_cycles tables to hermes_state_common.py.
+3. Register 4 loop_engine tools (plan, eval, status, pivot) via tools/registry.
+4. Write deliberate-loop skill document (skills/deliberate-loop/SKILL.md).
+5. Extend judge prompt with phase criteria and advance_phase/pivot verdicts.
+6. Prototype A2A mailbox deposit and reader.
+7. Build the eyes module deterministic parser against the starter legend.
+8. Run the seven pre-registered eyes tests.
+9. Prototype the O-Vortex topic instance with decisions.db schema.
+10. Test sub-plan nesting via child goals with own phases.
+11. Test pivot mechanics (phase failure → re-plan → retry).
+12. Design cost awareness for the loop engine (thresholds unknown).
+13. Read A2A spec §§3.4–3.5 and §4.1 in raw text (carried from pass 4).
+14. Decide the ambiguous-name rule (carried from pass 4).
+15. Design the mech-suit sovereign terminal wrapper.
