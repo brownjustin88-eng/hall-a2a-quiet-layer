@@ -1,4 +1,4 @@
-"""Four loop_engine tools — Hermes registry compatible.
+"""Five loop_engine tools — Hermes registry compatible.
 
 In a real fork: this file goes to tools/loop_engine.py and registers
 via tools/registry.py at import time. The toolset entry goes in toolsets.py.
@@ -14,7 +14,7 @@ from typing import Callable
 TOOLSET_ENTRY = {
     "loop_engine": {
         "description": "Deliberate execution loop tools",
-        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot"],
+        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot", "loop_insight"],
     }
 }
 
@@ -44,6 +44,21 @@ LOOP_EVAL_SCHEMA = {
                 "minimum": 0.0,
                 "maximum": 1.0,
                 "default": 0.5,
+            },
+            "insight": {
+                "type": "string",
+                "description": (
+                    "Something you learned that matters beyond this cycle. "
+                    "Persists separately and surfaces in future recovery briefs."
+                ),
+            },
+            "is_live": {
+                "type": "boolean",
+                "description": (
+                    "True if this is genuine cognition, not a test or drill. "
+                    "Live records are weighted higher in cross-task recovery."
+                ),
+                "default": False,
             },
         },
         "required": ["observations"],
@@ -82,7 +97,7 @@ LOOP_STATUS_SCHEMA = {
     "name": "loop_status",
     "description": (
         "Query your own loop state: current phase, cycle count, "
-        "recent verdicts, and pivot history. Use this after a restart "
+        "recent verdicts, pivot history, and insights. Use this after a restart "
         "or memory reset to recover context."
     ),
     "input_schema": {
@@ -122,7 +137,35 @@ LOOP_PIVOT_SCHEMA = {
     },
 }
 
-ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA, LOOP_PIVOT_SCHEMA]
+LOOP_INSIGHT_SCHEMA = {
+    "name": "loop_insight",
+    "description": (
+        "Record a standalone insight — something you learned that matters "
+        "beyond the current cycle or even the current task. Insights persist "
+        "in their own table and surface in recovery briefs for future tasks. "
+        "Use this when you discover a pattern, a constraint, or a technique "
+        "worth remembering."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "insight": {
+                "type": "string",
+                "description": "What you learned and why it matters.",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Short tags for later retrieval (e.g. ['schema', 'sqlite']).",
+                "default": [],
+            },
+        },
+        "required": ["insight"],
+    },
+}
+
+ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA,
+               LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA]
 
 
 def make_handlers(phase_manager, get_active_goal_state):
@@ -133,7 +176,7 @@ def make_handlers(phase_manager, get_active_goal_state):
     In the real fork, these bind to GoalManager.active_goal and the session's
     PhaseManager instance.
     """
-    from .goal_phases import CycleRecord
+    from .goal_phases import CycleRecord, InsightRecord
 
     def handle_loop_eval(args, **kw):
         goal_id, state = get_active_goal_state()
@@ -151,6 +194,8 @@ def make_handlers(phase_manager, get_active_goal_state):
                 "blockers": args.get("blockers", ""),
                 "confidence": args.get("confidence", 0.5),
             }),
+            insight=args.get("insight"),
+            is_live=args.get("is_live", False),
         )
         phase_manager.record_cycle(record)
         current = state.current_phase
@@ -205,16 +250,37 @@ def make_handlers(phase_manager, get_active_goal_state):
             "reason": args["reason"],
         }
 
+    def handle_loop_insight(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        phase_name = state.current_phase.name if state.current_phase else ""
+        record = InsightRecord(
+            goal_id=goal_id,
+            phase_name=phase_name,
+            insight=args["insight"],
+            tags=args.get("tags", []),
+            is_live=True,
+        )
+        phase_manager.record_insight(record)
+        return {
+            "recorded": True,
+            "insight": args["insight"],
+            "phase": phase_name,
+            "tags": args.get("tags", []),
+        }
+
     return {
         "loop_eval": handle_loop_eval,
         "loop_plan": handle_loop_plan,
         "loop_status": handle_loop_status,
         "loop_pivot": handle_loop_pivot,
+        "loop_insight": handle_loop_insight,
     }
 
 
 def register_tools(registry, phase_manager, get_active_goal_state):
-    """Register all four tools with a Hermes-compatible registry.
+    """Register all five tools with a Hermes-compatible registry.
 
     In the real fork:
         from tools.registry import registry

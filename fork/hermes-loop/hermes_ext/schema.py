@@ -31,8 +31,20 @@ CREATE TABLE IF NOT EXISTS loop_cycles (
     plan_json    TEXT,
     result_json  TEXT,
     verdict      TEXT,
+    insight      TEXT,
+    is_live      INTEGER NOT NULL DEFAULT 0,
     timestamp    REAL    NOT NULL,
     UNIQUE (goal_id, phase_index, cycle_num, step)
+);
+
+CREATE TABLE IF NOT EXISTS loop_insights (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id      TEXT    NOT NULL,
+    phase_name   TEXT    NOT NULL DEFAULT '',
+    insight      TEXT    NOT NULL,
+    tags         TEXT    NOT NULL DEFAULT '[]',
+    is_live      INTEGER NOT NULL DEFAULT 0,
+    timestamp    REAL    NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_loop_cycles_goal
@@ -40,11 +52,27 @@ CREATE INDEX IF NOT EXISTS idx_loop_cycles_goal
 
 CREATE INDEX IF NOT EXISTS idx_loop_phases_goal
     ON loop_phases(goal_id);
+
+CREATE INDEX IF NOT EXISTS idx_loop_insights_goal
+    ON loop_insights(goal_id);
+
+CREATE INDEX IF NOT EXISTS idx_loop_insights_tags
+    ON loop_insights(tags);
 """
+
+LOOP_SCHEMA_MIGRATIONS = [
+    "ALTER TABLE loop_cycles ADD COLUMN insight TEXT",
+    "ALTER TABLE loop_cycles ADD COLUMN is_live INTEGER NOT NULL DEFAULT 0",
+]
 
 
 def init_loop_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(LOOP_SCHEMA_SQL)
+    for migration in LOOP_SCHEMA_MIGRATIONS:
+        try:
+            conn.execute(migration)
+        except sqlite3.OperationalError:
+            pass
 
 
 def init_loop_db(path: str) -> sqlite3.Connection:

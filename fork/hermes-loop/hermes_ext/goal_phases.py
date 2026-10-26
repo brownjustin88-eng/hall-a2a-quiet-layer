@@ -47,6 +47,18 @@ class CycleRecord:
     plan_json: Optional[str] = None
     result_json: Optional[str] = None
     verdict: Optional[str] = None
+    insight: Optional[str] = None
+    is_live: bool = False
+    timestamp: float = 0.0
+
+
+@dataclass
+class InsightRecord:
+    goal_id: str
+    phase_name: str
+    insight: str
+    tags: list[str] = field(default_factory=list)
+    is_live: bool = False
     timestamp: float = 0.0
 
 
@@ -131,7 +143,6 @@ class PhaseManager:
         return [PhaseState(**dict(r)) for r in rows]
 
     def advance_phase(self, goal_id: str, state: PhasedGoalState) -> bool:
-        """Advance to next phase. Returns True if advanced, False if already final."""
         if state.is_final_phase:
             return False
 
@@ -151,7 +162,6 @@ class PhaseManager:
         return True
 
     def pivot_phase(self, goal_id: str, state: PhasedGoalState, reason: str) -> None:
-        """Record a pivot: mark current phase as pivoted, reset for retry."""
         now = time.time()
         state.pivot_count += 1
         self.conn.execute(
@@ -161,8 +171,9 @@ class PhaseManager:
         )
         self.conn.execute(
             "INSERT INTO loop_cycles "
-            "(goal_id, phase_index, cycle_num, step, result_json, verdict, timestamp) "
-            "VALUES (?, ?, ?, 'pivot', ?, 'pivot', ?)",
+            "(goal_id, phase_index, cycle_num, step, result_json, verdict, "
+            " is_live, timestamp) "
+            "VALUES (?, ?, ?, 'pivot', ?, 'pivot', 0, ?)",
             (goal_id, state.current_phase_index, state.cycle_count,
              json.dumps({"reason": reason}), now),
         )
@@ -179,14 +190,67 @@ class PhaseManager:
         cur = self.conn.execute(
             "INSERT INTO loop_cycles "
             "(goal_id, phase_index, cycle_num, step, eval_json, plan_json, "
-            " result_json, verdict, timestamp) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " result_json, verdict, insight, is_live, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (record.goal_id, record.phase_index, record.cycle_num,
              record.step, record.eval_json, record.plan_json,
-             record.result_json, record.verdict, record.timestamp),
+             record.result_json, record.verdict, record.insight,
+             1 if record.is_live else 0, record.timestamp),
         )
         self.conn.commit()
         return cur.lastrowid
+
+    def record_insight(self, record: InsightRecord) -> int:
+        if record.timestamp == 0.0:
+            record.timestamp = time.time()
+        cur = self.conn.execute(
+            "INSERT INTO loop_insights "
+            "(goal_id, phase_name, insight, tags, is_live, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (record.goal_id, record.phase_name, record.insight,
+             json.dumps(record.tags), 1 if record.is_live else 0,
+             record.timestamp),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def get_insights(self, goal_id: str = None, tags: list[str] = None,
+                     live_only: bool = False, limit: int = 50) -> list[dict]:
+        clauses = []
+        params = []
+        if goal_id:
+            clauses.append("goal_id = ?")
+            params.append(goal_id)
+        if live_only:
+            clauses.append("is_live = 1")
+        if tags:
+            tag_clauses = []
+            for tag in tags:
+                tag_clauses.append("tags LIKE ?")
+                params.append(f'%"{tag}"%')
+            clauses.append(f"({' OR '.join(tag_clauses)})")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC LIMIT ?",
+            params + [limit],
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_cross_task_insights(self, exclude_goal_id: str = None,
+                                live_only: bool = True, limit: int = 20) -> list[dict]:
+        clauses = []
+        params = []
+        if exclude_goal_id:
+            clauses.append("goal_id != ?")
+            params.append(exclude_goal_id)
+        if live_only:
+            clauses.append("is_live = 1")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC LIMIT ?",
+            params + [limit],
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def get_cycles(self, goal_id: str, phase_index: int = None,
                    limit: int = 20) -> list[dict]:
@@ -208,6 +272,7 @@ class PhaseManager:
         phases = self.get_phases(goal_id)
         recent = self.get_cycles(goal_id, limit=5)
         current = state.current_phase
+        insights = self.get_insights(goal_id=goal_id, limit=5)
         return {
             "goal_id": goal_id,
             "total_phases": len(state.phases),
@@ -221,4 +286,5 @@ class PhaseManager:
                 for p in phases
             ],
             "recent_cycles": recent,
+            "recent_insights": insights,
         }

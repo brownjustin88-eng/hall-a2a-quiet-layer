@@ -1,4 +1,4 @@
-"""Tests for hermes_ext — phase-aware GoalManager, tools, and judge prompts.
+"""Tests for hermes_ext - phase-aware GoalManager, tools, and judge prompts.
 
 Tests the Hermes fork extensions that implement the deliberate loop.
 """
@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from hermes_ext.schema import init_loop_db
 from hermes_ext.goal_phases import (
-    PhaseSpec, PhasedGoalState, PhaseManager, CycleRecord,
+    PhaseSpec, PhasedGoalState, PhaseManager, CycleRecord, InsightRecord,
 )
 from hermes_ext.tools import (
     ALL_SCHEMAS, TOOLSET_ENTRY, make_handlers,
@@ -37,6 +37,7 @@ class TestSchema(unittest.TestCase):
             ).fetchall()}
             self.assertIn("loop_phases", tables)
             self.assertIn("loop_cycles", tables)
+            self.assertIn("loop_insights", tables)
             conn.close()
 
     def test_idempotent(self):
@@ -44,6 +45,14 @@ class TestSchema(unittest.TestCase):
             conn = init_loop_db(f.name)
             from hermes_ext.schema import init_loop_schema
             init_loop_schema(conn)
+            conn.close()
+
+    def test_loop_cycles_has_insight_columns(self):
+        with tempfile.NamedTemporaryFile(suffix=".db") as f:
+            conn = init_loop_db(f.name)
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(loop_cycles)").fetchall()]
+            self.assertIn("insight", cols)
+            self.assertIn("is_live", cols)
             conn.close()
 
 
@@ -143,9 +152,9 @@ class TestPhaseManager(unittest.TestCase):
         self.assertEqual(status["total_phases"], 3)
         self.assertEqual(status["current_phase"], "design")
         self.assertEqual(status["cycle_count"], 3)
+        self.assertIn("recent_insights", status)
 
     def test_full_lifecycle(self):
-        """Walk through all three phases to completion."""
         state = self.pm.init_phases("goal-1", self.specs)
         self.pm.advance_phase("goal-1", state)
         self.assertEqual(state.current_phase.name, "build")
@@ -155,6 +164,48 @@ class TestPhaseManager(unittest.TestCase):
         phases = self.pm.get_phases("goal-1")
         completed = [p for p in phases if p.status == "completed"]
         self.assertEqual(len(completed), 2)
+
+    def test_record_insight(self):
+        self.pm.init_phases("goal-1", self.specs)
+        record = InsightRecord(
+            goal_id="goal-1", phase_name="design",
+            insight="schema first, tools second", tags=["ordering"],
+            is_live=True,
+        )
+        row_id = self.pm.record_insight(record)
+        self.assertGreater(row_id, 0)
+        insights = self.pm.get_insights(goal_id="goal-1")
+        self.assertEqual(len(insights), 1)
+        self.assertEqual(insights[0]["insight"], "schema first, tools second")
+
+    def test_get_insights_by_tag(self):
+        self.pm.init_phases("goal-1", self.specs)
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="design",
+            insight="tagged one", tags=["arch"], is_live=True,
+        ))
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="build",
+            insight="untagged", tags=[], is_live=True,
+        ))
+        tagged = self.pm.get_insights(tags=["arch"])
+        self.assertEqual(len(tagged), 1)
+        self.assertEqual(tagged[0]["insight"], "tagged one")
+
+    def test_cross_task_insights(self):
+        self.pm.init_phases("goal-1", self.specs)
+        self.pm.init_phases("goal-2", [PhaseSpec("only")])
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-1", phase_name="design",
+            insight="from task 1", is_live=True,
+        ))
+        self.pm.record_insight(InsightRecord(
+            goal_id="goal-2", phase_name="only",
+            insight="from task 2", is_live=True,
+        ))
+        cross = self.pm.get_cross_task_insights(exclude_goal_id="goal-2")
+        self.assertEqual(len(cross), 1)
+        self.assertEqual(cross[0]["insight"], "from task 1")
 
 
 class TestTools(unittest.TestCase):
@@ -181,13 +232,25 @@ class TestTools(unittest.TestCase):
 
     def test_toolset_entry(self):
         self.assertIn("loop_engine", TOOLSET_ENTRY)
-        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 4)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 5)
 
     def test_loop_eval(self):
         result = self.handlers["loop_eval"]({"observations": "looks good", "confidence": 0.8})
         self.assertTrue(result["recorded"])
         self.assertEqual(result["phase"], "design")
         self.assertEqual(self.state.cycle_count, 1)
+
+    def test_loop_eval_with_insight(self):
+        result = self.handlers["loop_eval"]({
+            "observations": "found a key pattern",
+            "insight": "always check gates before advancing",
+            "is_live": True,
+        })
+        self.assertTrue(result["recorded"])
+        cycles = self.pm.get_cycles("goal-1")
+        latest = cycles[0]
+        self.assertEqual(latest["insight"], "always check gates before advancing")
+        self.assertEqual(latest["is_live"], 1)
 
     def test_loop_plan(self):
         self.state.cycle_count = 1
@@ -199,11 +262,22 @@ class TestTools(unittest.TestCase):
         result = self.handlers["loop_status"]({})
         self.assertEqual(result["current_phase"], "design")
         self.assertIn("recent_cycles", result)
+        self.assertIn("recent_insights", result)
 
     def test_loop_pivot(self):
         result = self.handlers["loop_pivot"]({"reason": "approach A too complex"})
         self.assertTrue(result["pivoted"])
         self.assertEqual(result["pivot_count"], 1)
+
+    def test_loop_insight(self):
+        result = self.handlers["loop_insight"]({
+            "insight": "standalone pattern",
+            "tags": ["meta", "schema"],
+        })
+        self.assertTrue(result["recorded"])
+        self.assertEqual(result["insight"], "standalone pattern")
+        insights = self.pm.get_insights(goal_id="goal-1")
+        self.assertEqual(len(insights), 1)
 
     def test_no_active_goal(self):
         handlers = make_handlers(self.pm, lambda: (None, None))

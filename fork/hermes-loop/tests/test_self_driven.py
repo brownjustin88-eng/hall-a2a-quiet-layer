@@ -29,7 +29,6 @@ from hermes_ext.judge_prompts import (
 
 
 class TestSelfDrivenWorkflow(unittest.TestCase):
-    """Walk through a real task using the tools as an AI would."""
 
     def setUp(self):
         self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -70,7 +69,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         os.unlink(self.tmp.name)
 
     def test_phase1_understand_integration_surface(self):
-        """Phase 1: Evaluate what I know, record observations."""
         result = self.handlers["loop_eval"]({
             "observations": (
                 "A2A MCP server (a2a_mailbox/mcp_server.py) exposes 4 tools: "
@@ -103,7 +101,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertGreater(len(status["recent_cycles"]), 0)
 
     def test_phase2_design_with_pivot(self):
-        """Phase 2: Design the bridge, discover a problem, pivot."""
         self.pm.advance_phase("bridge-task", self.state)
         self.assertEqual(self.state.current_phase.name, "design")
 
@@ -130,7 +127,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
             ),
         })
 
-        # Verify the pivot is recorded in history
         status = self.handlers["loop_status"]({})
         self.assertEqual(status["current_phase"], "design")
         cycles = status["recent_cycles"]
@@ -138,17 +134,14 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertGreater(len(plans), 0)
 
     def test_phase3_implement_gate_check(self):
-        """Phase 3: Implementation phase has a gate (py_compile)."""
         self.pm.advance_phase("bridge-task", self.state)
         self.pm.advance_phase("bridge-task", self.state)
         self.assertEqual(self.state.current_phase.name, "implement")
 
-        # The phase has a gate
         phase = self.state.current_phase
         self.assertEqual(len(phase.gates), 1)
         self.assertIn("py_compile", phase.gates[0])
 
-        # Record the implementation plan
         self.handlers["loop_plan"]({
             "action": "Write a2a_bridge.py with make_hermes_tools(mailbox_dir)",
             "reasoning": (
@@ -158,7 +151,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
             ),
         })
 
-        # Judge prompt would include the gate
         judge_text = format_phase_judge_prompt(
             goal="Build A2A-to-Hermes bridge",
             phase_name="implement",
@@ -174,34 +166,25 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertIn("implement", judge_text)
 
     def test_cold_restart_recovery(self):
-        """Simulate a context reset: can I recover from sqlite alone?"""
-        # Work through two phases
         self.handlers["loop_eval"]({"observations": "starting understand phase"})
         self.handlers["loop_plan"]({"action": "map schemas", "reasoning": "foundation"})
         self.pm.advance_phase("bridge-task", self.state)
         self.handlers["loop_eval"]({"observations": "designing bridge shape"})
 
-        # Save state as it would be persisted
         saved = self.state.to_dict()
         goal_id = "bridge-task"
 
-        # === CONTEXT RESET — pretend I lost everything ===
-        # All I have is the sqlite db and the serialized state
-
-        # Restore from cold
         restored_state = PhasedGoalState.from_dict(saved)
         restored_handlers = make_handlers(
             self.pm,
             lambda: (goal_id, restored_state),
         )
 
-        # Ask "where was I?"
         status = restored_handlers["loop_status"]({})
         self.assertEqual(status["current_phase"], "design")
         self.assertEqual(status["current_phase_index"], 1)
         self.assertGreater(len(status["recent_cycles"]), 0)
 
-        # The restart recovery prompt tells me what I need
         restart_text = format_restart_prompt(
             goal="Build A2A-to-Hermes bridge",
             phase_name=status["current_phase"],
@@ -217,24 +200,20 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertIn("designing bridge shape", restart_text)
 
     def test_full_lifecycle_with_verdicts(self):
-        """Walk the full lifecycle: all 4 phases with judge prompts."""
         goal = "Build A2A-to-Hermes bridge"
         verdicts = []
 
         for i, spec in enumerate(self.specs):
-            # Eval at start of each phase
             self.handlers["loop_eval"]({
                 "observations": f"Starting phase: {spec.name}",
                 "confidence": 0.6 + (i * 0.1),
             })
 
-            # Plan
             self.handlers["loop_plan"]({
                 "action": f"Execute {spec.name} phase work",
                 "reasoning": f"Phase {i+1} of {len(self.specs)}",
             })
 
-            # Judge evaluates
             judge_text = format_phase_judge_prompt(
                 goal=goal,
                 phase_name=spec.name,
@@ -247,7 +226,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
                 last_response=f"Completed {spec.name} work.",
             )
 
-            # Simulate judge verdict
             if i < len(self.specs) - 1:
                 verdict = "advance_phase"
                 continuation = format_advance_prompt(
@@ -269,20 +247,17 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
 
         self.assertEqual(verdicts, ["advance_phase", "advance_phase", "advance_phase", "done"])
 
-        # Final status
         final = self.handlers["loop_status"]({})
         self.assertEqual(final["current_phase"], "test")
-        self.assertEqual(final["cycle_count"], 4)  # 1 cycle per phase x 4 phases
+        self.assertEqual(final["cycle_count"], 4)
 
         phases = final["phases"]
         completed = [p for p in phases if p["status"] == "completed"]
         self.assertEqual(len(completed), 3)
 
     def test_pivot_then_recover(self):
-        """Pivot mid-phase, then recover and continue."""
         self.handlers["loop_eval"]({"observations": "first attempt at understand"})
 
-        # Pivot: initial approach wrong
         result = self.handlers["loop_pivot"]({
             "reason": (
                 "Started by reading the MCP spec but should have read the "
@@ -293,7 +268,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertTrue(result["pivoted"])
         self.assertEqual(result["pivot_count"], 1)
 
-        # Continue after pivot
         self.handlers["loop_eval"]({
             "observations": (
                 "After pivot: read the handler source directly. Found that "
@@ -303,7 +277,6 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
             "confidence": 0.85,
         })
 
-        # The pivot prompt would tell me what happened
         pivot_text = format_pivot_prompt(
             goal="Build bridge",
             phase_name="understand",
@@ -315,9 +288,31 @@ class TestSelfDrivenWorkflow(unittest.TestCase):
         self.assertIn("PIVOT", pivot_text)
         self.assertIn("reading the MCP spec", pivot_text)
 
-        # Status shows the pivot
         status = self.handlers["loop_status"]({})
         self.assertEqual(status["pivot_count"], 1)
+
+    def test_insight_during_workflow(self):
+        """Record insights while working — they persist for future tasks."""
+        self.handlers["loop_eval"]({
+            "observations": "A2A handlers bind config at registration time",
+            "insight": "closure-based config binding is the bridge pattern",
+            "is_live": True,
+        })
+
+        result = self.handlers["loop_insight"]({
+            "insight": "Hermes registry expects (args, **kw) signature",
+            "tags": ["hermes", "registry"],
+        })
+        self.assertTrue(result["recorded"])
+        self.assertEqual(result["tags"], ["hermes", "registry"])
+
+        status = self.handlers["loop_status"]({})
+        self.assertGreater(len(status["recent_insights"]), 0)
+
+        cycles = self.pm.get_cycles("bridge-task")
+        eval_cycles = [c for c in cycles if c["step"] == "evaluate" and c["insight"]]
+        self.assertEqual(len(eval_cycles), 1)
+        self.assertEqual(eval_cycles[0]["is_live"], 1)
 
 
 if __name__ == "__main__":

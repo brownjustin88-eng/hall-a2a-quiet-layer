@@ -1,11 +1,12 @@
 """Automatic cold-start recovery.
 
-After a context reset, the AI shouldn't need to remember to call loop_status.
+After a context reset, the AI should not need to remember to call loop_status.
 This module reads the sqlite state and composes a brief that answers:
   - Where was I?
   - What was I doing?
   - Did anything go wrong?
   - What should I do next?
+  - What have I learned so far?
 
 In a Hermes fork, the continuation system calls auto_recover() before
 generating the first continuation prompt after a restart.
@@ -35,6 +36,8 @@ class RecoveryBrief:
     cycle_count: int = 0
     seconds_since_last: float = 0.0
     phases_completed: list[str] = field(default_factory=list)
+    insights: list[str] = field(default_factory=list)
+    cross_task_insights: list[str] = field(default_factory=list)
     is_recovered: bool = True
 
     @classmethod
@@ -66,6 +69,7 @@ class RecoveryBrief:
         pivot_count = 0
         cycle_count = 0
         last_timestamp = 0.0
+        cycle_insights = []
 
         for c in cycles:
             ts = c["timestamp"] or 0.0
@@ -74,6 +78,13 @@ class RecoveryBrief:
             cn = c["cycle_num"] or 0
             if cn > cycle_count:
                 cycle_count = cn
+
+            try:
+                insight_val = c["insight"]
+                if insight_val:
+                    cycle_insights.append(insight_val)
+            except (IndexError, KeyError):
+                pass
 
             if c["step"] == "evaluate" and not last_obs and c["eval_json"]:
                 try:
@@ -99,6 +110,27 @@ class RecoveryBrief:
                     except (json.JSONDecodeError, TypeError):
                         pass
 
+        task_insights = []
+        cross_task = []
+        try:
+            rows = conn.execute(
+                "SELECT insight FROM loop_insights WHERE goal_id = ? "
+                "ORDER BY timestamp DESC LIMIT 10",
+                (goal_id,),
+            ).fetchall()
+            task_insights = [r["insight"] for r in rows]
+
+            rows = conn.execute(
+                "SELECT insight FROM loop_insights WHERE goal_id != ? "
+                "AND is_live = 1 ORDER BY timestamp DESC LIMIT 10",
+                (goal_id,),
+            ).fetchall()
+            cross_task = [r["insight"] for r in rows]
+        except sqlite3.OperationalError:
+            pass
+
+        all_insights = list(dict.fromkeys(task_insights + cycle_insights))
+
         return cls(
             goal=goal_text or goal_id,
             goal_id=goal_id,
@@ -114,50 +146,66 @@ class RecoveryBrief:
             cycle_count=cycle_count,
             seconds_since_last=time.time() - last_timestamp if last_timestamp else 0.0,
             phases_completed=completed,
+            insights=all_insights,
+            cross_task_insights=cross_task,
         )
 
     def to_prompt(self) -> str:
-        lines = []
-        lines.append(f"You are resuming work on: {self.goal}")
-        lines.append("")
+        parts = []
+        parts.append("You are resuming work on: " + self.goal)
+        parts.append("")
 
         if self.phases_completed:
-            lines.append(f"Completed phases: {', '.join(self.phases_completed)}")
+            parts.append("Completed phases: " + ", ".join(self.phases_completed))
 
-        lines.append(
-            f"Current phase ({self.phase_index + 1}/{self.total_phases}): "
-            f"**{self.phase_name}**"
+        parts.append(
+            "Current phase (" + str(self.phase_index + 1) + "/"
+            + str(self.total_phases) + "): **" + self.phase_name + "**"
         )
         if self.phase_criteria:
-            lines.append(f"Phase criteria: {self.phase_criteria}")
-        lines.append("")
+            parts.append("Phase criteria: " + self.phase_criteria)
+        parts.append("")
 
         if self.last_observation:
-            lines.append(f"Your last observation: {self.last_observation}")
+            parts.append("Your last observation: " + self.last_observation)
 
         if self.last_plan:
-            lines.append(f"Your last plan: {self.last_plan}")
+            parts.append("Your last plan: " + self.last_plan)
             if self.last_plan_reasoning:
-                lines.append(f"Your reasoning: {self.last_plan_reasoning}")
+                parts.append("Your reasoning: " + self.last_plan_reasoning)
 
         if self.pivot_count > 0:
-            lines.append(f"\nPivots on this phase: {self.pivot_count}")
+            parts.append("")
+            parts.append("Pivots on this phase: " + str(self.pivot_count))
             if self.last_pivot_reason:
-                lines.append(f"Last pivot reason: {self.last_pivot_reason}")
+                parts.append("Last pivot reason: " + self.last_pivot_reason)
 
-        lines.append(f"\nCycles completed: {self.cycle_count}")
+        parts.append("")
+        parts.append("Cycles completed: " + str(self.cycle_count))
 
         if self.seconds_since_last > 0:
             mins = self.seconds_since_last / 60
             if mins < 60:
-                lines.append(f"Time since last activity: {mins:.0f} minutes")
+                parts.append("Time since last activity: " + str(round(mins)) + " minutes")
             else:
-                lines.append(f"Time since last activity: {mins/60:.1f} hours")
+                parts.append("Time since last activity: " + str(round(mins / 60, 1)) + " hours")
 
-        lines.append("")
-        lines.append("Pick up where you left off.")
+        if self.insights:
+            parts.append("")
+            parts.append("Insights from this task:")
+            for ins in self.insights:
+                parts.append("  - " + ins)
 
-        return "\n".join(lines)
+        if self.cross_task_insights:
+            parts.append("")
+            parts.append("Patterns from prior tasks:")
+            for ins in self.cross_task_insights:
+                parts.append("  - " + ins)
+
+        parts.append("")
+        parts.append("Pick up where you left off.")
+
+        return chr(10).join(parts)
 
     def to_dict(self) -> dict:
         return {
@@ -175,18 +223,14 @@ class RecoveryBrief:
             "cycle_count": self.cycle_count,
             "seconds_since_last": self.seconds_since_last,
             "phases_completed": self.phases_completed,
+            "insights": self.insights,
+            "cross_task_insights": self.cross_task_insights,
         }
 
 
 def auto_recover(db_path: str, goal_id: str,
                  goal_text: str = "") -> Optional[RecoveryBrief]:
-    """One-call recovery: open db, read state, return brief.
-
-    In a Hermes fork, the continuation system calls this before generating
-    the first prompt after a restart. If it returns a brief, the prompt
-    includes the recovery context. If it returns None, this goal has no
-    loop state and recovery isn't needed.
-    """
+    """One-call recovery: open db, read state, return brief."""
     try:
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row

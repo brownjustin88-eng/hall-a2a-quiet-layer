@@ -10,12 +10,13 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from hermes_ext.schema import init_loop_db
-from hermes_ext.goal_phases import PhaseSpec, PhasedGoalState, PhaseManager, CycleRecord
+from hermes_ext.goal_phases import (
+    PhaseSpec, PhasedGoalState, PhaseManager, CycleRecord, InsightRecord,
+)
 from hermes_ext.continuation import ContinuationState, generate_continuation
 
 
 class TestColdStartRecovery(unittest.TestCase):
-    """The core test: does the AI wake up already knowing where it was?"""
 
     def setUp(self):
         self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -32,10 +33,7 @@ class TestColdStartRecovery(unittest.TestCase):
         os.unlink(self.tmp.name)
 
     def test_cold_start_injects_recovery(self):
-        """After a restart, the first continuation has the recovery brief."""
         state = self.pm.init_phases("goal-1", self.specs)
-
-        # Simulate work: two cycles, advance to phase 2
         self.pm.record_cycle(CycleRecord(
             goal_id="goal-1", phase_index=0, cycle_num=1, step="evaluate",
             eval_json=json.dumps({"observations": "found the root cause in auth.py:42"}),
@@ -52,7 +50,6 @@ class TestColdStartRecovery(unittest.TestCase):
         self.pm.advance_phase("goal-1", state)
         state.cycle_count = 1
 
-        # === COLD START: new ContinuationState, zero turns ===
         cont = ContinuationState(
             goal_id="goal-1",
             db_path=self.tmp.name,
@@ -61,20 +58,15 @@ class TestColdStartRecovery(unittest.TestCase):
         self.assertTrue(cont.needs_recovery)
 
         prompt = generate_continuation(cont, state, self.pm)
-
-        # The AI should see its own past observations without calling any tool
         self.assertIn("found the root cause in auth.py:42", prompt)
         self.assertIn("refactor the token validator", prompt)
-        self.assertIn("research", prompt)  # completed phase name
-        self.assertIn("build", prompt)  # current phase
+        self.assertIn("research", prompt)
+        self.assertIn("build", prompt)
         self.assertIn("Pick up where you left off", prompt)
-
-        # After recovery, continuity is established
         self.assertFalse(cont.needs_recovery)
         self.assertEqual(cont.turns_this_session, 1)
 
     def test_cold_start_fresh_goal_gets_phase_list(self):
-        """A new goal with no history gets a clean start prompt."""
         state = self.pm.init_phases("goal-new", self.specs)
 
         cont = ContinuationState(
@@ -91,7 +83,6 @@ class TestColdStartRecovery(unittest.TestCase):
         self.assertIn("Begin by evaluating", prompt)
 
     def test_second_turn_is_normal_continuation(self):
-        """After recovery, subsequent turns get phase-aware continuation."""
         state = self.pm.init_phases("goal-1", self.specs)
         self.pm.record_cycle(CycleRecord(
             goal_id="goal-1", phase_index=0, cycle_num=1, step="evaluate",
@@ -106,16 +97,36 @@ class TestColdStartRecovery(unittest.TestCase):
             goal_text="Fix it",
         )
 
-        # First turn: recovery
         prompt1 = generate_continuation(cont, state, self.pm)
         self.assertIn("resuming work on", prompt1.lower())
 
-        # Second turn: normal continuation
         cont.record_verdict("continue", "keep investigating")
         prompt2 = generate_continuation(cont, state, self.pm)
         self.assertIn("continue", prompt2)
         self.assertIn("research", prompt2)
         self.assertNotIn("resuming", prompt2.lower())
+
+    def test_fresh_start_with_cross_task_insights(self):
+        """A new goal sees insights from prior goals."""
+        # Record an insight from a prior task
+        self.pm.init_phases("prior-goal", [PhaseSpec("done", "finished")])
+        self.pm.record_insight(InsightRecord(
+            goal_id="prior-goal", phase_name="done",
+            insight="always run mypy before pushing",
+            is_live=True,
+        ))
+
+        # Start a new task
+        state = self.pm.init_phases("goal-new", self.specs)
+        cont = ContinuationState(
+            goal_id="goal-new",
+            db_path=self.tmp.name,
+            goal_text="Build something new",
+        )
+
+        prompt = generate_continuation(cont, state, self.pm)
+        self.assertIn("Prior experience (from earlier tasks):", prompt)
+        self.assertIn("always run mypy before pushing", prompt)
 
 
 class TestPhaseTransitions(unittest.TestCase):
@@ -177,7 +188,6 @@ class TestPhaseTransitions(unittest.TestCase):
 
 class TestNoPhases(unittest.TestCase):
     def test_no_phases_returns_none(self):
-        """A goal without phases gets no phase-aware continuation."""
         state = PhasedGoalState()
         cont = ContinuationState(goal_id="g", db_path="/dev/null", goal_text="x")
         tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)

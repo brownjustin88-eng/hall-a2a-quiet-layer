@@ -4,10 +4,11 @@ In Hermes, _post_turn_goal_continuation() in gateway/run_goals.py generates
 the synthetic message that keeps the agent working on its goal. This module
 extends that with:
 
-1. Automatic recovery detection — knows when context is fresh
-2. Recovery brief injection — the first prompt after a cold start includes
+1. Automatic recovery detection - knows when context is fresh
+2. Recovery brief injection - the first prompt after a cold start includes
    the full RecoveryBrief so the AI wakes up oriented
-3. Phase-aware continuation — ongoing prompts include phase context
+3. Phase-aware continuation - ongoing prompts include phase context
+4. Cross-task insight injection - fresh starts see patterns from prior work
 
 The AI never calls a tool to recover. It just reads its continuation prompt
 and knows where it was.
@@ -75,11 +76,12 @@ def generate_continuation(
     """Generate the next continuation prompt, with automatic recovery.
 
     This is the function that replaces Hermes's next_continuation_prompt().
-    It handles three cases:
+    It handles four cases:
 
-    1. Cold start (needs_recovery=True) → inject the full recovery brief
-    2. Phase advance → tell the AI it moved to a new phase
-    3. Normal continuation → phase-aware "keep going" prompt
+    1. Cold start (needs_recovery=True) -> inject the full recovery brief
+    2. Phase advance -> tell the AI it moved to a new phase
+    3. Pivot -> tell the AI to try a different approach
+    4. Normal continuation -> phase-aware "keep going" prompt
 
     Returns None if no continuation is needed (goal done or no phases).
     """
@@ -90,7 +92,7 @@ def generate_continuation(
     if current is None:
         return None
 
-    # Case 1: Cold start — the AI has no context, inject recovery
+    # Case 1: Cold start - the AI has no context, inject recovery
     if cont_state.needs_recovery:
         brief = cont_state.recovery_brief
         if brief and brief.cycle_count > 0:
@@ -99,9 +101,11 @@ def generate_continuation(
             cont_state.mark_turn_completed()
             return prompt
         else:
-            # Fresh goal, no history yet — normal start
+            # Fresh goal, no history yet - normal start
             cont_state.mark_turn_completed()
-            return _format_fresh_start(cont_state.goal_text, phased_state)
+            return _format_fresh_start(
+                cont_state.goal_text, phased_state, phase_manager, cont_state.goal_id
+            )
 
     # Case 2: Phase just advanced
     if cont_state.last_verdict == "advance_phase":
@@ -163,8 +167,13 @@ def generate_continuation(
     )
 
 
-def _format_fresh_start(goal: str, state: PhasedGoalState) -> str:
-    """First prompt for a brand new phased goal."""
+def _format_fresh_start(goal: str, state: PhasedGoalState,
+                        phase_manager: PhaseManager = None,
+                        goal_id: str = None) -> str:
+    """First prompt for a brand new phased goal.
+
+    If cross-task insights are available, includes them as prior experience.
+    """
     current = state.current_phase
     lines = [
         f"Your goal: {goal}",
@@ -172,12 +181,24 @@ def _format_fresh_start(goal: str, state: PhasedGoalState) -> str:
         f"This goal has {len(state.phases)} phases:",
     ]
     for i, phase in enumerate(state.phases):
-        marker = "→" if i == state.current_phase_index else " "
+        marker = chr(0x2192) if i == state.current_phase_index else " "
         lines.append(f"  {marker} {i+1}. {phase.name}: {phase.criteria}")
+
+    # Cross-task insights from prior work
+    if phase_manager and goal_id:
+        cross = phase_manager.get_cross_task_insights(
+            exclude_goal_id=goal_id, live_only=True, limit=5
+        )
+        if cross:
+            lines.append("")
+            lines.append("Prior experience (from earlier tasks):")
+            for ins in cross:
+                lines.append(f"  - {ins['insight']}")
+
     lines.append("")
     lines.append(f"Starting with phase 1: **{current.name}**")
     if current.criteria:
         lines.append(f"Criteria: {current.criteria}")
     lines.append("")
     lines.append("Begin by evaluating what you know and what you need.")
-    return "\n".join(lines)
+    return chr(10).join(lines)
