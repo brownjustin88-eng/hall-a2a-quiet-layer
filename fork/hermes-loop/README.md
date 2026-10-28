@@ -8,13 +8,15 @@ Deliberate execution loop for an AI-first Hermes fork.
 hermes_ext/          ← the production extension
   schema.py          ← DB schema and migrations
   goal_phases.py     ← phase lifecycle, cycles, insights, modifications
-  tools.py           ← 10 tool handlers for the loop engine
+  tools.py           ← 11 tool handlers for the loop engine
   plan_loader.py     ← YAML/JSON plan file loader
   live_session.py    ← entry point: create, resume, run tools
   embeddings.py      ← embedding provider, vector search, BLOB serialization
+  mcp_server.py      ← MCP server: stdio JSON-RPC, all tools as native MCP
+  __main__.py        ← python -m hermes_ext --db loop.db
   skills/deliberate-loop/SKILL.md
 prototype/           ← archived reference implementation
-tests/               ← 279 tests across 17 files
+tests/               ← 312 tests across 18 files
 a2a_mailbox/         ← A2A task envelope handling
 eyes/                ← text world engine
 ovortex/             ← O-Vortex decision system
@@ -30,6 +32,7 @@ ovortex/             ← O-Vortex decision system
 | test_embeddings.py | 23 |
 | test_a2a_mailbox.py | 22 |
 | test_live_session.py | 21 |
+| test_mcp_server.py | 19 |
 | test_full_loop.py | 13 |
 | test_auto_recover.py | 13 |
 | test_ovortex.py | 12 |
@@ -41,7 +44,7 @@ ovortex/             ← O-Vortex decision system
 | test_eyes.py | 8 |
 | test_tool_gaps.py | 7 |
 | test_integration.py | 2 |
-| **Total** | **279** |
+| **Total** | **312** |
 
 ## hermes_ext modules
 
@@ -49,13 +52,65 @@ ovortex/             ← O-Vortex decision system
 |--------|---------|------------------|
 | `hermes_ext/schema.py` | 4 tables: loop_phases, loop_cycles, loop_insights, loop_modifications. Additive migrations (embedding BLOB column). | 1 |
 | `hermes_ext/goal_phases.py` | PhaseSpec, PhaseState, CycleRecord, InsightRecord, ModificationRecord, PhasedGoalState, PhaseManager | 2, 3, 4, 5, 6 |
-| `hermes_ext/tools.py` | 10 tools: loop_eval, loop_plan, loop_status, loop_pivot, loop_insight, loop_supersede, loop_load_plan, loop_add_phase, loop_skip_phase, loop_gate_check | 12 |
+| `hermes_ext/tools.py` | 11 tools: loop_eval, loop_plan, loop_status, loop_pivot, loop_insight, loop_supersede, loop_load_plan, loop_add_phase, loop_skip_phase, loop_gate_check, loop_gate_status | 12 |
 | `hermes_ext/plan_loader.py` | Load YAML/JSON plan files into PhaseSpec objects with settings | 8 |
 | `hermes_ext/live_session.py` | Entry point: create_session(), resume_session(), LiveSession with shorthands | 15, 16 |
 | `hermes_ext/embeddings.py` | EmbeddingProvider protocol, OnnxMiniLMProvider (CPU/ONNX), FallbackProvider (LIKE fallback), cosine_similarity, BLOB serialization | 17 |
+| `hermes_ext/mcp_server.py` | MCP server: stdio JSON-RPC, 12 tools (11 loop + loop_note), resume from DB | 19, 20 |
+| `hermes_ext/__main__.py` | Entry point: `python -m hermes_ext --db loop.db` | 19 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI using the loop | 9 |
 
-**Total tests: 279** (78 prototype + 201 hermes_ext).
+**Total tests: 312** (78 prototype + 234 hermes_ext).
+
+## MCP server
+
+The MCP server makes all loop tools available as native MCP tools over stdio
+JSON-RPC. Any AI that can call MCP tools can use this as its deliberate
+execution loop.
+
+```bash
+# Start the server
+python -m hermes_ext --db /path/to/loop.db
+
+# With a specific goal and ONNX embeddings
+python -m hermes_ext --db /path/to/loop.db --goal my-project --onnx /path/to/model.onnx
+```
+
+The DB is the identity. One file, one individual, continuous history. When a
+new session connects to an existing DB, it picks up the current phase, cycle
+count, and all recorded insights and modifications. Not recovery — continuation.
+
+### Tools exposed
+
+All 11 loop_engine tools plus `loop_note`:
+
+| Tool | What it does |
+|------|--------------|
+| `loop_eval` | Record observations, confidence. Optional `advance` to move to next phase. |
+| `loop_plan` | Record next action + reasoning. |
+| `loop_status` | Current phase, cycle count, recent history, restart context. |
+| `loop_pivot` | Change direction with a reason. |
+| `loop_insight` | Record or query insights. Tag filtering, cross-task search. |
+| `loop_supersede` | Replace a goal, carrying forward insights. |
+| `loop_load_plan` | Load phases from a YAML/JSON file. |
+| `loop_add_phase` | Add a phase at any position. |
+| `loop_skip_phase` | Skip a phase with a reason. |
+| `loop_gate_check` | Run gate commands for the current phase. |
+| `loop_gate_status` | Check on long-running gate processes. |
+| `loop_note` | Free-form notes. Persists as an insight tagged "note". |
+
+### Notes mode
+
+`loop_note` writes free-form text to yourself. Not an insight, not an eval —
+just something worth keeping across restarts. Notes persist in the insight
+table tagged "note" and surface in tag queries and recovery briefs.
+
+```json
+{"text": "The vortex API changed in v3 — use /query not /ask", "tags": ["api", "vortex"]}
+```
+
+Stored with tags `["note", "api", "vortex"]`. Retrieved via
+`loop_insight({"tags": ["note"]})` or `loop_insight({"tags": ["vortex"]})`.
 
 ## Capabilities
 
@@ -121,10 +176,12 @@ print(sess.recovery_brief())
 9. SKILL.md: AI-facing documentation of all tools
 10. Sub-plans: archived in prototype, replaced by flat add/skip in hermes_ext
 11. One individual: no parent/child, one continuous history
-12. Tool handlers: make_handlers factory, 10 tools in loop_engine toolset
+12. Tool handlers: make_handlers factory, 11 tools in loop_engine toolset
 13. Cursor pagination: after_id parameter, next_cursor in response, no server cap
 14. Wait barrier: advisory only, never cancels or stops anything
 15. Live session: create_session/resume_session entry point
 16. Live session shorthands: .eval(), .plan(), .insight(), .pivot(), etc.
 17. Embeddings: optional vector search layer, LIKE fallback when no provider
 18. Self-trial: gaps found by genuine use, not synthetic testing
+19. MCP server: stdio JSON-RPC, DB is identity, resume from existing state
+20. Notes mode: free-form persistence via loop_note, tagged "note" in insights
