@@ -312,7 +312,7 @@ class PhaseManager:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
-                params.append(f'"%{tag}%"')
+                params.append(f'%"{tag}"%')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query:
             clauses.append("insight LIKE ?")

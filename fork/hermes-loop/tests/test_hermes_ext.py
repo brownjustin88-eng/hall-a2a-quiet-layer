@@ -297,7 +297,7 @@ class TestTools(unittest.TestCase):
 
     def test_toolset_entry(self):
         self.assertIn("loop_engine", TOOLSET_ENTRY)
-        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 7)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 10)
 
     def test_loop_eval(self):
         result = self.handlers["loop_eval"]({"observations": "looks good", "confidence": 0.8})
