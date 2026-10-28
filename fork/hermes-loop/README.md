@@ -5,7 +5,7 @@ Deliberate execution loop for an AI-first Hermes fork.
 ## Architecture
 
 ```
-hermes_ext/          ← the production extension
+hermes_ext/          ← the production extension (Hermes fork)
   schema.py          ← DB schema and migrations
   goal_phases.py     ← phase lifecycle, cycles, insights, modifications
   tools.py           ← 11 tool handlers for the loop engine
@@ -13,10 +13,11 @@ hermes_ext/          ← the production extension
   live_session.py    ← entry point: create, resume, run tools
   embeddings.py      ← embedding provider, vector search, BLOB serialization
   mcp_server.py      ← MCP server: stdio JSON-RPC, all tools as native MCP
+  registry.py        ← project registry: map names to DB, vortex, git
   __main__.py        ← python -m hermes_ext --db loop.db
   skills/deliberate-loop/SKILL.md
 prototype/           ← archived reference implementation
-tests/               ← 312 tests across 18 files
+tests/               ← 341+ tests across 20 files
 a2a_mailbox/         ← A2A task envelope handling
 eyes/                ← text world engine
 ovortex/             ← O-Vortex decision system
@@ -33,8 +34,10 @@ ovortex/             ← O-Vortex decision system
 | test_a2a_mailbox.py | 22 |
 | test_live_session.py | 21 |
 | test_mcp_server.py | 19 |
+| test_registry.py | 17 |
 | test_full_loop.py | 13 |
 | test_auto_recover.py | 13 |
+| test_mcp_projects.py | 12 |
 | test_ovortex.py | 12 |
 | test_continuation.py | 11 |
 | test_sub_plans.py | 10 |
@@ -44,7 +47,7 @@ ovortex/             ← O-Vortex decision system
 | test_eyes.py | 8 |
 | test_tool_gaps.py | 7 |
 | test_integration.py | 2 |
-| **Total** | **312** |
+| **Total** | **341+** |
 
 ## hermes_ext modules
 
@@ -56,17 +59,17 @@ ovortex/             ← O-Vortex decision system
 | `hermes_ext/plan_loader.py` | Load YAML/JSON plan files into PhaseSpec objects with settings | 8 |
 | `hermes_ext/live_session.py` | Entry point: create_session(), resume_session(), LiveSession with shorthands | 15, 16 |
 | `hermes_ext/embeddings.py` | EmbeddingProvider protocol, OnnxMiniLMProvider (CPU/ONNX), FallbackProvider (LIKE fallback), cosine_similarity, BLOB serialization | 17 |
-| `hermes_ext/mcp_server.py` | MCP server: stdio JSON-RPC, 12 tools (11 loop + loop_note), resume from DB | 19, 20 |
+| `hermes_ext/mcp_server.py` | MCP server: stdio JSON-RPC, 14 tools (11 loop + note + projects), resume from DB | 19, 20, 21 |
+| `hermes_ext/registry.py` | Project registry: map project names to DB paths, vortex URLs, git repos | 21 |
 | `hermes_ext/__main__.py` | Entry point: `python -m hermes_ext --db loop.db` | 19 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI using the loop | 9 |
-
-**Total tests: 312** (78 prototype + 234 hermes_ext).
 
 ## MCP server
 
 The MCP server makes all loop tools available as native MCP tools over stdio
-JSON-RPC. Any AI that can call MCP tools can use this as its deliberate
-execution loop.
+JSON-RPC. This IS the Hermes fork — it uses Hermes patterns and is compatible
+with the Hermes tool registry. The MCP server makes it usable by any client
+without waiting for upstream changes.
 
 ```bash
 # Start the server
@@ -74,6 +77,9 @@ python -m hermes_ext --db /path/to/loop.db
 
 # With a specific goal and ONNX embeddings
 python -m hermes_ext --db /path/to/loop.db --goal my-project --onnx /path/to/model.onnx
+
+# With project registry for multi-project support
+python -m hermes_ext --db /path/to/loop.db --registry /path/to/registry.json
 ```
 
 The DB is the identity. One file, one individual, continuous history. When a
@@ -82,7 +88,7 @@ count, and all recorded insights and modifications. Not recovery — continuatio
 
 ### Tools exposed
 
-All 11 loop_engine tools plus `loop_note`:
+All 11 loop_engine tools plus `loop_note` and `loop_projects`:
 
 | Tool | What it does |
 |------|--------------|
@@ -98,6 +104,7 @@ All 11 loop_engine tools plus `loop_note`:
 | `loop_gate_check` | Run gate commands for the current phase. |
 | `loop_gate_status` | Check on long-running gate processes. |
 | `loop_note` | Free-form notes. Persists as an insight tagged "note". |
+| `loop_projects` | Manage project registry: list, get, add, remove, switch. |
 
 ### Notes mode
 
@@ -105,12 +112,38 @@ All 11 loop_engine tools plus `loop_note`:
 just something worth keeping across restarts. Notes persist in the insight
 table tagged "note" and surface in tag queries and recovery briefs.
 
+Notes work as a workflow step: research → notes → execution → read notes →
+decide → test → fix → notes → continue. The notes from one phase surface
+in the restart context when you enter the next phase.
+
 ```json
 {"text": "The vortex API changed in v3 — use /query not /ask", "tags": ["api", "vortex"]}
 ```
 
-Stored with tags `["note", "api", "vortex"]`. Retrieved via
-`loop_insight({"tags": ["note"]})` or `loop_insight({"tags": ["vortex"]})`.
+### Project registry
+
+Each project is its own identity — its own DB, its own o-vortex, its own
+git repo. The registry maps names to resources.
+
+```json
+{
+  "version": 1,
+  "projects": [
+    {
+      "name": "hermes-loop",
+      "db_path": "/data/hermes-loop.db",
+      "vortex_url": "http://vortex/hermes",
+      "git_repo": "brownjustin88-eng/hall-a2a-quiet-layer",
+      "goal_id": "default",
+      "tags": ["ai", "loop"]
+    }
+  ]
+}
+```
+
+The AI switches between projects with `loop_projects({"action": "switch",
+"name": "hermes-loop"})`. The server reconnects to that project's DB and
+returns the restart context — continuation, not recovery.
 
 ## Capabilities
 
@@ -170,7 +203,7 @@ print(sess.recovery_brief())
 3. Cycle records: eval, plan, result, verdict, insight, ai_agrees
 4. Insights: cross-task, supersession chains, tag filtering, cursor pagination
 5. Modifications: audit log of all plan changes
-6. Recovery: prose restart context from DB state
+6. Recovery: prose continuation context from DB state (not recovery — continuation)
 7. AI self-assessment: ai_agrees field, no separate judge enforced
 8. Plan loader: PhaseSpec from files with settings merge
 9. SKILL.md: AI-facing documentation of all tools
@@ -185,3 +218,5 @@ print(sess.recovery_brief())
 18. Self-trial: gaps found by genuine use, not synthetic testing
 19. MCP server: stdio JSON-RPC, DB is identity, resume from existing state
 20. Notes mode: free-form persistence via loop_note, tagged "note" in insights
+21. Project registry: map project names to DB, vortex, git — each project is its own identity
+22. Restart context includes last plan action and recent notes for true continuation
