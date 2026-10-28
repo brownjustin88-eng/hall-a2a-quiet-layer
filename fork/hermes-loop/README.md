@@ -14,7 +14,7 @@ hermes_ext/          ← the production extension
   embeddings.py      ← embedding provider, vector search, BLOB serialization
   skills/deliberate-loop/SKILL.md
 prototype/           ← archived reference implementation
-tests/               ← 272 tests across 16 files
+tests/               ← 279 tests across 17 files
 a2a_mailbox/         ← A2A task envelope handling
 eyes/                ← text world engine
 ovortex/             ← O-Vortex decision system
@@ -39,8 +39,9 @@ ovortex/             ← O-Vortex decision system
 | test_wait_barrier.py | 8 |
 | test_plan_loader.py | 8 |
 | test_eyes.py | 8 |
+| test_tool_gaps.py | 7 |
 | test_integration.py | 2 |
-| **Total** | **272** |
+| **Total** | **279** |
 
 ## hermes_ext modules
 
@@ -54,7 +55,7 @@ ovortex/             ← O-Vortex decision system
 | `hermes_ext/embeddings.py` | EmbeddingProvider protocol, OnnxMiniLMProvider (CPU/ONNX), FallbackProvider (LIKE fallback), cosine_similarity, BLOB serialization | 17 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI using the loop | 9 |
 
-**Total tests: 272** (78 prototype + 194 hermes_ext).
+**Total tests: 279** (78 prototype + 201 hermes_ext).
 
 ## Capabilities
 
@@ -126,3 +127,4 @@ print(sess.recovery_brief())
 15. Live session: create_session/resume_session entry point
 16. Live session shorthands: .eval(), .plan(), .insight(), .pivot(), etc.
 17. Embeddings: optional vector search layer, LIKE fallback when no provider
+18. Self-trial: gaps found by genuine use, not synthetic testing
