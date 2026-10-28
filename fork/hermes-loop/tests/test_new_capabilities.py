@@ -348,7 +348,7 @@ class TestGateRunner(unittest.TestCase):
         specs = [PhaseSpec("build", gates=["echo hello"])]
         state = self.pm.init_phases("g1", specs)
         results = self.pm.run_gates("g1", state)
-        self.assertIn("hello", results[0]["stdout"])
+        self.assertIn("hello", results[0]["output"])
 
 
 class TestNewToolHandlers(unittest.TestCase):
@@ -435,19 +435,20 @@ class TestNewToolHandlers(unittest.TestCase):
 
 
 class TestSchemaCompleteness(unittest.TestCase):
-    """Verify all 10 tools are properly wired."""
+    """Verify all tools are properly wired."""
 
-    def test_ten_tools_in_toolset(self):
+    def test_eleven_tools_in_toolset(self):
         self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 11)
 
-    def test_ten_schemas(self):
-        self.assertEqual(len(ALL_SCHEMAS), 10)
+    def test_eleven_schemas(self):
+        self.assertEqual(len(ALL_SCHEMAS), 11)
 
     def test_all_schemas_have_names(self):
         names = {s["name"] for s in ALL_SCHEMAS}
         expected = {"loop_eval", "loop_plan", "loop_status", "loop_pivot",
                     "loop_insight", "loop_supersede", "loop_load_plan",
-                    "loop_add_phase", "loop_skip_phase", "loop_gate_check"}
+                    "loop_add_phase", "loop_skip_phase", "loop_gate_check",
+                    "loop_gate_status"}
         self.assertEqual(names, expected)
 
     def test_all_handlers_returned(self):
@@ -457,7 +458,7 @@ class TestSchemaCompleteness(unittest.TestCase):
         specs = [PhaseSpec("a")]
         state = pm.init_phases("g1", specs)
         h = make_handlers(pm, lambda: ("g1", state))
-        self.assertEqual(len(h), 10)
+        self.assertEqual(len(h), 11)
         for schema in ALL_SCHEMAS:
             self.assertIn(schema["name"], h)
         conn.close()

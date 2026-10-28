@@ -27,7 +27,7 @@ class TestCreateSession(unittest.TestCase):
         ])
         self.assertEqual(s.goal_id, "g1")
         self.assertEqual(s.current_phase, "design")
-        self.assertEqual(len(s.tools), 10)
+        self.assertEqual(len(s.tools), 11)
         s.close()
 
     def test_create_with_string_phases(self):
