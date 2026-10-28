@@ -10,6 +10,7 @@ Usage:
     python -m hermes_ext --db /path/to/loop.db
     python -m hermes_ext --db /path/to/loop.db --goal my-goal
     python -m hermes_ext --db /path/to/loop.db --onnx /path/to/model.onnx
+    python -m hermes_ext --registry /path/to/registry.json
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from pathlib import Path
 from .schema import init_loop_db
 from .goal_phases import PhaseManager, PhasedGoalState, PhaseSpec
 from .tools import make_handlers, ALL_SCHEMAS
+from .registry import Registry, Project
 
 
 LOOP_NOTE_SCHEMA = {
@@ -51,12 +53,61 @@ LOOP_NOTE_SCHEMA = {
     },
 }
 
+LOOP_PROJECTS_SCHEMA = {
+    "name": "loop_projects",
+    "description": (
+        "Manage the project registry. Each project is its own identity — "
+        "its own DB, its own o-vortex, its own git repo. "
+        "Actions: list, get, add, remove, switch."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["list", "get", "add", "remove", "switch"],
+                "description": "What to do.",
+            },
+            "name": {
+                "type": "string",
+                "description": "Project name (for get/add/remove/switch).",
+            },
+            "db_path": {
+                "type": "string",
+                "description": "Path to project DB (for add).",
+            },
+            "vortex_url": {
+                "type": "string",
+                "description": "O-Vortex URL (for add).",
+            },
+            "git_repo": {
+                "type": "string",
+                "description": "Git repo (for add).",
+            },
+            "goal_id": {
+                "type": "string",
+                "description": "Goal ID within the project (for add).",
+            },
+            "description": {
+                "type": "string",
+                "description": "Project description (for add).",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Tags (for add, or filter for list).",
+            },
+        },
+        "required": ["action"],
+    },
+}
+
 
 class HermesExtMCPServer:
     """MCP server wrapping the hermes_ext loop tools."""
 
     def __init__(self, db_path: str, goal_id: str = "default",
-                 onnx_path: str = None):
+                 onnx_path: str = None, registry_path: str = None):
         self.db_path = db_path
         self.goal_id = goal_id
         self.conn = init_loop_db(db_path)
@@ -72,6 +123,11 @@ class HermesExtMCPServer:
         self.pm = PhaseManager(self.conn, embedding_provider=embedding_provider)
         self.state = self._load_or_create_state()
         self.handlers = make_handlers(self.pm, self._get_goal_state)
+
+        self.registry = None
+        self.registry_path = registry_path
+        if registry_path:
+            self.registry = Registry.load(registry_path)
 
         self._rpc_handlers = {
             "initialize": self._handle_initialize,
@@ -111,6 +167,24 @@ class HermesExtMCPServer:
                 last_activity_time=last_activity,
             )
         return PhasedGoalState()
+
+    def _switch_project(self, project: Project) -> dict:
+        """Switch to a different project's DB and goal."""
+        self.conn.close()
+        self.db_path = project.db_path
+        self.goal_id = project.goal_id or "default"
+        self.conn = init_loop_db(project.db_path)
+        self.pm = PhaseManager(self.conn)
+        self.state = self._load_or_create_state()
+        self.handlers = make_handlers(self.pm, self._get_goal_state)
+        context = self.pm.restart_context(self.goal_id, self.state)
+        return {
+            "switched": True,
+            "project": project.name,
+            "db_path": project.db_path,
+            "goal_id": self.goal_id,
+            "restart_context": context,
+        }
 
     def run(self):
         """Read JSON-RPC from stdin, write responses to stdout."""
@@ -156,7 +230,7 @@ class HermesExtMCPServer:
             "protocolVersion": "2024-11-05",
             "serverInfo": {
                 "name": "hermes-loop",
-                "version": "0.2.0",
+                "version": "0.3.0",
             },
             "capabilities": {
                 "tools": {"listChanged": False},
@@ -179,6 +253,12 @@ class HermesExtMCPServer:
             "description": LOOP_NOTE_SCHEMA["description"],
             "inputSchema": LOOP_NOTE_SCHEMA["input_schema"],
         })
+        if self.registry is not None:
+            tools.append({
+                "name": LOOP_PROJECTS_SCHEMA["name"],
+                "description": LOOP_PROJECTS_SCHEMA["description"],
+                "inputSchema": LOOP_PROJECTS_SCHEMA["input_schema"],
+            })
         return {"tools": tools}
 
     def _handle_tools_call(self, params: dict) -> dict:
@@ -188,6 +268,8 @@ class HermesExtMCPServer:
         try:
             if name == "loop_note":
                 result = self._handle_note(args)
+            elif name == "loop_projects":
+                result = self._handle_projects(args)
             elif name in self.handlers:
                 result = self.handlers[name](args)
             else:
@@ -224,6 +306,95 @@ class HermesExtMCPServer:
             "phase": phase_name,
         }
 
+    def _handle_projects(self, args: dict) -> dict:
+        """Project registry operations."""
+        if self.registry is None:
+            return {"error": "No registry loaded. Start server with --registry."}
+
+        action = args.get("action", "")
+
+        if action == "list":
+            tag = None
+            tags = args.get("tags", [])
+            if tags:
+                projects = []
+                for t in tags:
+                    projects.extend(self.registry.list_by_tag(t))
+                seen = set()
+                unique = []
+                for p in projects:
+                    if p.name not in seen:
+                        seen.add(p.name)
+                        unique.append(p)
+                projects = unique
+            else:
+                projects = self.registry.list_projects()
+            return {
+                "projects": [
+                    {
+                        "name": p.name,
+                        "db_path": p.db_path,
+                        "vortex_url": p.vortex_url,
+                        "git_repo": p.git_repo,
+                        "goal_id": p.goal_id,
+                        "description": p.description,
+                        "tags": p.tags,
+                    }
+                    for p in projects
+                ],
+                "count": len(projects),
+                "current_project": self.goal_id,
+                "current_db": self.db_path,
+            }
+
+        elif action == "get":
+            name = args.get("name", "")
+            if not name:
+                return {"error": "Project name required."}
+            proj = self.registry.get(name)
+            if not proj:
+                return {"error": f"Project '{name}' not found."}
+            return proj.to_dict()
+
+        elif action == "add":
+            name = args.get("name", "")
+            if not name:
+                return {"error": "Project name required."}
+            proj = Project(
+                name=name,
+                db_path=args.get("db_path", ""),
+                vortex_url=args.get("vortex_url", ""),
+                git_repo=args.get("git_repo", ""),
+                goal_id=args.get("goal_id", "default"),
+                description=args.get("description", ""),
+                tags=args.get("tags", []),
+            )
+            self.registry.add(proj)
+            self.registry.save()
+            return {"added": True, "project": proj.to_dict()}
+
+        elif action == "remove":
+            name = args.get("name", "")
+            if not name:
+                return {"error": "Project name required."}
+            removed = self.registry.remove(name)
+            if removed:
+                self.registry.save()
+            return {"removed": removed, "name": name}
+
+        elif action == "switch":
+            name = args.get("name", "")
+            if not name:
+                return {"error": "Project name required."}
+            proj = self.registry.get(name)
+            if not proj:
+                return {"error": f"Project '{name}' not found."}
+            if not proj.db_path:
+                return {"error": f"Project '{name}' has no db_path set."}
+            return self._switch_project(proj)
+
+        return {"error": f"Unknown action: {action}"}
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -241,12 +412,17 @@ def main():
         "--onnx", default=None,
         help="Path to ONNX model file for embedding-powered insight search.",
     )
+    parser.add_argument(
+        "--registry", default=None,
+        help="Path to project registry JSON file.",
+    )
     args = parser.parse_args()
 
     server = HermesExtMCPServer(
         db_path=args.db,
         goal_id=args.goal,
         onnx_path=args.onnx,
+        registry_path=args.registry,
     )
     server.run()
 
