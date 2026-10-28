@@ -37,7 +37,7 @@ No hard caps. The AI chooses. The judge advises. Everything is recorded.
 | `ovortex/` | Per-topic decision records with traceability | 12 |
 | `tests/test_sub_plans.py` | Sub-plan nesting and pivot mechanics | 10 |
 | `tests/test_integration.py` | Full pipeline: eyes → A2A → O-Vortex → decision | 2 |
-| **Total** | | **78** |
+| **Total** | | **159** |
 
 ## Quick start
 
@@ -93,7 +93,7 @@ python examples/demo_research_pivot.py
 
 ## Status
 
-**Prototype complete.** 78 tests passing, all modules working independently
+**Prototype complete.** 159 tests passing, all modules working independently
 and together via integration tests. Next step: integrate into the actual
 Hermes fork by extending GoalManager, adding tables to hermes_state_common.py,
 and registering tools via the Hermes tool registry.
@@ -122,7 +122,7 @@ registry API, state_meta persistence, judge prompts):
 | `hermes_ext/judge_prompts.py` | Phase-aware judge + 5 continuation templates | 7 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI | — |
 
-**Total tests: 156** (78 prototype + 26 hermes_ext).
+**Total tests: 159** (78 prototype + 81 hermes_ext).
 
 ### Fork integration path
 
