@@ -217,7 +217,8 @@ class PhaseManager:
 
     def get_insights(self, goal_id: str = None, tags: list[str] = None,
                      live_only: bool = False, active_only: bool = True,
-                     query: str = None, limit: int = None) -> list[dict]:
+                     query: str = None, limit: int = None,
+                     after_id: int = None) -> list[dict]:
         clauses: list[str] = []
         params: list = []
         if goal_id:
@@ -236,20 +237,24 @@ class PhaseManager:
         if query:
             clauses.append("insight LIKE ?")
             params.append(f"%{query}%")
+        if after_id is not None:
+            clauses.append("id < ?")
+            params.append(after_id)
         where = "WHERE " + " AND ".join(clauses) if clauses else ""
         limit_sql = ""
         if limit is not None:
             limit_sql = " LIMIT ?"
             params.append(limit)
         rows = self.conn.execute(
-            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC{limit_sql}",
+            f"SELECT * FROM loop_insights {where} ORDER BY id DESC{limit_sql}",
             params,
         ).fetchall()
         return [dict(r) for r in rows]
 
     def get_cross_task_insights(self, exclude_goal_id: str = None,
                                 live_only: bool = True, active_only: bool = True,
-                                query: str = None, limit: int = None) -> list[dict]:
+                                query: str = None, limit: int = None,
+                                after_id: int = None) -> list[dict]:
         clauses: list[str] = []
         params: list = []
         if exclude_goal_id:
@@ -262,13 +267,16 @@ class PhaseManager:
         if query:
             clauses.append("insight LIKE ?")
             params.append(f"%{query}%")
+        if after_id is not None:
+            clauses.append("id < ?")
+            params.append(after_id)
         where = "WHERE " + " AND ".join(clauses) if clauses else ""
         limit_sql = ""
         if limit is not None:
             limit_sql = " LIMIT ?"
             params.append(limit)
         rows = self.conn.execute(
-            f"SELECT * FROM loop_insights {where} ORDER BY timestamp DESC{limit_sql}",
+            f"SELECT * FROM loop_insights {where} ORDER BY id DESC{limit_sql}",
             params,
         ).fetchall()
         return [dict(r) for r in rows]

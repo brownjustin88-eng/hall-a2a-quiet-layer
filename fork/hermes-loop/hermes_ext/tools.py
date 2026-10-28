@@ -166,6 +166,15 @@ LOOP_INSIGHT_SCHEMA = {
                     "Returns matching active insights. Omit to record a new one."
                 ),
             },
+            "page_size": {
+                "type": "integer",
+                "description": "Max results per page in query mode (default 100).",
+                "default": 100,
+            },
+            "after_id": {
+                "type": "integer",
+                "description": "Cursor: pass the smallest id from previous page to get the next.",
+            },
         },
         "required": [],
     },
@@ -294,14 +303,25 @@ def make_handlers(phase_manager, get_active_goal_state):
             return {"error": "No active goal with phases."}
         # Query mode: search existing insights
         if "query" in args and args["query"]:
-            results = phase_manager.get_insights(query=args["query"])
+            page_size = args.get("page_size", 100)
+            after_id = args.get("after_id")
+            results = phase_manager.get_insights(
+                query=args["query"], limit=page_size, after_id=after_id,
+            )
             cross = phase_manager.get_cross_task_insights(
                 exclude_goal_id=goal_id, query=args["query"],
+                limit=page_size, after_id=after_id,
             )
+            next_cursor = None
+            all_results = results + cross
+            if all_results:
+                next_cursor = min(r["id"] for r in all_results)
             return {
                 "query": args["query"],
                 "this_task": results,
                 "cross_task": cross,
+                "next_cursor": next_cursor,
+                "page_size": page_size,
             }
         # Record mode
         if "insight" not in args or not args["insight"]:

@@ -369,3 +369,97 @@ class TestFullLoop:
         completed = [p for p in status["phases"] if p["status"] == "completed"]
         assert len(completed) == 3
         assert status["current_phase"] == "assess"
+
+
+class TestPagination:
+    """Cursor-based pagination for insight queries."""
+
+    def setup_method(self):
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "loop.db")
+        self.conn = init_loop_db(self.db_path)
+        self.pm = PhaseManager(self.conn)
+
+    def teardown_method(self):
+        self.conn.close()
+        if os.path.exists(self.db_path):
+            os.remove(self.db_path)
+        os.rmdir(self.tmp)
+
+    def test_page_through_insights(self):
+        """Cursor returns next page of results."""
+        specs = [PhaseSpec("work", "Do work")]
+        state = self.pm.init_phases("page-test", specs)
+        handlers = make_handlers(self.pm, lambda: ("page-test", state))
+
+        # Record 15 insights
+        for i in range(15):
+            handlers["loop_insight"]({"insight": f"Pattern {i}: observed in tests",
+                                       "tags": ["pattern"]})
+
+        # Page 1: first 5
+        r = handlers["loop_insight"]({"query": "Pattern", "page_size": 5})
+        assert len(r["this_task"]) == 5
+        assert r["page_size"] == 5
+        assert r["next_cursor"] is not None
+
+        # Page 2: next 5
+        r2 = handlers["loop_insight"]({"query": "Pattern", "page_size": 5,
+                                        "after_id": r["next_cursor"]})
+        assert len(r2["this_task"]) == 5
+
+        # No overlap between pages
+        ids_1 = {i["id"] for i in r["this_task"]}
+        ids_2 = {i["id"] for i in r2["this_task"]}
+        assert ids_1.isdisjoint(ids_2)
+
+        # Page 3: last 5
+        r3 = handlers["loop_insight"]({"query": "Pattern", "page_size": 5,
+                                        "after_id": r2["next_cursor"]})
+        assert len(r3["this_task"]) == 5
+
+        ids_3 = {i["id"] for i in r3["this_task"]}
+        assert ids_3.isdisjoint(ids_1)
+        assert ids_3.isdisjoint(ids_2)
+
+    def test_default_page_size(self):
+        """Default page size is 100."""
+        specs = [PhaseSpec("work", "Do work")]
+        state = self.pm.init_phases("default-page", specs)
+        handlers = make_handlers(self.pm, lambda: ("default-page", state))
+
+        for i in range(5):
+            handlers["loop_insight"]({"insight": f"Small set {i}", "tags": ["small"]})
+
+        r = handlers["loop_insight"]({"query": "Small set"})
+        assert r["page_size"] == 100
+        assert len(r["this_task"]) == 5
+
+    def test_pagination_with_after_id_at_db_level(self):
+        """PhaseManager.get_insights respects after_id cursor."""
+        specs = [PhaseSpec("work", "Do work")]
+        state = self.pm.init_phases("db-page", specs)
+        from hermes_ext.goal_phases import InsightRecord
+        for i in range(10):
+            self.pm.record_insight(InsightRecord(
+                goal_id="db-page", phase_name="work",
+                insight=f"DB insight {i}", tags=["db"], is_live=True,
+            ))
+
+        all_insights = self.pm.get_insights(goal_id="db-page")
+        assert len(all_insights) == 10
+
+        # Get first 3 (highest ids)
+        page1 = self.pm.get_insights(goal_id="db-page", limit=3)
+        assert len(page1) == 3
+
+        # Get next 3 using cursor
+        cursor = min(r["id"] for r in page1)
+        page2 = self.pm.get_insights(goal_id="db-page", limit=3, after_id=cursor)
+        assert len(page2) == 3
+
+        # No overlap
+        ids1 = {r["id"] for r in page1}
+        ids2 = {r["id"] for r in page2}
+        assert ids1.isdisjoint(ids2)
+        assert all(i < cursor for i in ids2)

@@ -63,6 +63,13 @@ loop_insight({"query": "schema"})
 ```
 This returns matching active insights from the current task and cross-task.
 
+Results are paged (default 100). To get the next page, pass `after_id` from the
+previous response's `next_cursor`:
+```
+loop_insight({"query": "schema", "after_id": 42, "page_size": 50})
+```
+You decide when you have enough. The system never caps what you can ask for.
+
 ### loop_supersede
 Supersede an older insight with a refined one. When you discover that a
 previous insight was wrong or incomplete, don't just add a new one â supersede
