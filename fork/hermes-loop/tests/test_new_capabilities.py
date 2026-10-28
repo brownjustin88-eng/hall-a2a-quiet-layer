@@ -333,13 +333,16 @@ class TestGateRunner(unittest.TestCase):
         results = self.pm.run_gates("g1", state)
         self.assertEqual(results, [])
 
-    def test_run_gates_timeout(self):
+    def test_run_gates_timeout_reports_still_running(self):
         specs = [PhaseSpec("build", gates=["sleep 10"])]
         state = self.pm.init_phases("g1", specs)
         results = self.pm.run_gates("g1", state, timeout=1)
         self.assertEqual(len(results), 1)
         self.assertFalse(results[0]["passed"])
-        self.assertIn("Timed out", results[0]["stderr"])
+        self.assertTrue(results[0]["still_running"])
+        self.assertIsNotNone(results[0]["pid"])
+        self.assertIn("still running", results[0]["note"])
+        self.assertIsNone(results[0]["returncode"])
 
     def test_run_gates_captures_output(self):
         specs = [PhaseSpec("build", gates=["echo hello"])]

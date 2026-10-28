@@ -136,9 +136,8 @@ class PhasedGoalState:
 class PhaseManager:
     """Manages phase lifecycle, cycle records, and modifications in sqlite."""
 
-    def __init__(self, conn: sqlite3.Connection, embedding_provider=None):
+    def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
-        self.embedding_provider = embedding_provider
 
     # --- Phase lifecycle ---
 
@@ -287,60 +286,24 @@ class PhaseManager:
 
     # --- Insights ---
 
-    def record_insight(self, record: InsightRecord,
-                       embedding_provider=None) -> int:
+    def record_insight(self, record: InsightRecord) -> int:
         if record.timestamp == 0.0:
             record.timestamp = time.time()
-        provider = embedding_provider or self.embedding_provider
-        embedding_blob = None
-        if provider is not None:
-            vec = provider.encode(record.insight)
-            if vec is not None:
-                from .embeddings import embedding_to_blob
-                embedding_blob = embedding_to_blob(vec)
         cur = self.conn.execute(
             "INSERT INTO loop_insights "
-            "(goal_id, phase_name, insight, tags, is_live, superseded_by, "
-            " embedding, timestamp) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "(goal_id, phase_name, insight, tags, is_live, superseded_by, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (record.goal_id, record.phase_name, record.insight,
              json.dumps(record.tags), 1 if record.is_live else 0,
-             record.superseded_by, embedding_blob, record.timestamp),
+             record.superseded_by, record.timestamp),
         )
         self.conn.commit()
         return cur.lastrowid
 
-    def _vector_search(self, rows: list[dict], query: str,
-                       provider, limit: int = None) -> list[dict]:
-        """Re-rank rows by cosine similarity to query embedding."""
-        from .embeddings import cosine_similarity, blob_to_embedding
-        query_vec = provider.encode(query)
-        if query_vec is None:
-            return rows
-        scored = []
-        for row in rows:
-            emb = row.get("embedding")
-            if emb is not None:
-                row_vec = blob_to_embedding(emb)
-                score = cosine_similarity(query_vec, row_vec)
-            else:
-                score = 0.0
-            row_copy = dict(row)
-            row_copy["similarity"] = score
-            scored.append(row_copy)
-        scored.sort(key=lambda r: r["similarity"], reverse=True)
-        if limit is not None:
-            scored = scored[:limit]
-        return scored
-
     def get_insights(self, goal_id: str = None, tags: list[str] = None,
                      live_only: bool = False, active_only: bool = True,
                      query: str = None, limit: int = None,
-                     after_id: int = None,
-                     embedding_provider=None) -> list[dict]:
-        provider = embedding_provider or self.embedding_provider
-        use_vector = provider is not None and query is not None
-
+                     after_id: int = None) -> list[dict]:
         clauses: list[str] = []
         params: list = []
         if goal_id:
@@ -356,22 +319,13 @@ class PhaseManager:
                 tag_clauses.append("tags LIKE ?")
                 params.append(f'%"{tag}"%')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
-        if query and not use_vector:
+        if query:
             clauses.append("insight LIKE ?")
             params.append(f"%{query}%")
         if after_id is not None:
             clauses.append("id < ?")
             params.append(after_id)
         where = "WHERE " + " AND ".join(clauses) if clauses else ""
-
-        if use_vector:
-            rows = self.conn.execute(
-                f"SELECT * FROM loop_insights {where} ORDER BY id DESC",
-                params,
-            ).fetchall()
-            rows = [dict(r) for r in rows]
-            return self._vector_search(rows, query, provider, limit=limit)
-
         limit_sql = ""
         if limit is not None:
             limit_sql = " LIMIT ?"
@@ -385,11 +339,7 @@ class PhaseManager:
     def get_cross_task_insights(self, exclude_goal_id: str = None,
                                 live_only: bool = True, active_only: bool = True,
                                 query: str = None, limit: int = None,
-                                after_id: int = None,
-                                embedding_provider=None) -> list[dict]:
-        provider = embedding_provider or self.embedding_provider
-        use_vector = provider is not None and query is not None
-
+                                after_id: int = None) -> list[dict]:
         clauses: list[str] = []
         params: list = []
         if exclude_goal_id:
@@ -399,22 +349,13 @@ class PhaseManager:
             clauses.append("is_live = 1")
         if active_only:
             clauses.append("superseded_by IS NULL")
-        if query and not use_vector:
+        if query:
             clauses.append("insight LIKE ?")
             params.append(f"%{query}%")
         if after_id is not None:
             clauses.append("id < ?")
             params.append(after_id)
         where = "WHERE " + " AND ".join(clauses) if clauses else ""
-
-        if use_vector:
-            rows = self.conn.execute(
-                f"SELECT * FROM loop_insights {where} ORDER BY id DESC",
-                params,
-            ).fetchall()
-            rows = [dict(r) for r in rows]
-            return self._vector_search(rows, query, provider, limit=limit)
-
         limit_sql = ""
         if limit is not None:
             limit_sql = " LIMIT ?"
@@ -469,31 +410,45 @@ class PhaseManager:
 
     def run_gates(self, goal_id: str, state: PhasedGoalState,
                   timeout: int = 60) -> list[dict]:
-        """Run the current phase's gate commands and return results."""
+        """Run the current phase's gate commands and return results.
+
+        Gates never kill a running process. When timeout is reached,
+        the gate reports 'still_running' and lets the AI decide.
+        This is a check-in, not a cancellation.
+        """
         current = state.current_phase
         if not current or not current.gates:
             return []
         results = []
         for gate_cmd in current.gates:
+            proc = subprocess.Popen(
+                gate_cmd, shell=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True,
+            )
             try:
-                proc = subprocess.run(
-                    gate_cmd, shell=True, capture_output=True,
-                    text=True, timeout=timeout,
-                )
+                stdout, stderr = proc.communicate(timeout=timeout)
                 results.append({
                     "command": gate_cmd,
                     "passed": proc.returncode == 0,
                     "returncode": proc.returncode,
-                    "stdout": proc.stdout[-500:] if proc.stdout else "",
-                    "stderr": proc.stderr[-500:] if proc.stderr else "",
+                    "stdout": stdout[-500:] if stdout else "",
+                    "stderr": stderr[-500:] if stderr else "",
                 })
             except subprocess.TimeoutExpired:
                 results.append({
                     "command": gate_cmd,
                     "passed": False,
-                    "returncode": -1,
+                    "still_running": True,
+                    "pid": proc.pid,
+                    "returncode": None,
                     "stdout": "",
-                    "stderr": f"Timed out after {timeout}s",
+                    "stderr": "",
+                    "note": (
+                        f"Gate still running after {timeout}s. "
+                        f"Process {proc.pid} is alive. "
+                        f"You can wait longer, check output, or move on."
+                    ),
                 })
         return results
 
