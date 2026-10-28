@@ -82,6 +82,7 @@ LOOP_SCHEMA_MIGRATIONS = [
     "ALTER TABLE loop_cycles ADD COLUMN is_live INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE loop_insights ADD COLUMN superseded_by INTEGER",
     "ALTER TABLE loop_cycles ADD COLUMN ai_agrees INTEGER",
+    "ALTER TABLE loop_insights ADD COLUMN embedding BLOB",
 ]
 
 
