@@ -70,6 +70,14 @@ LOOP_EVAL_SCHEMA = {
                     "assessment — disagreement is respected, not penalized."
                 ),
             },
+            "advance": {
+                "type": "boolean",
+                "description": (
+                    "Advance to the next phase after recording this eval. "
+                    "The AI decides when a phase is done."
+                ),
+                "default": False,
+            },
         },
         "required": ["observations"],
     },
@@ -154,7 +162,9 @@ LOOP_INSIGHT_SCHEMA = {
         "beyond the current cycle or even the current task. Insights persist "
         "in their own table and surface in recovery briefs for future tasks. "
         "Use this when you discover a pattern, a constraint, or a technique "
-        "worth remembering."
+        "worth remembering. "
+        "Three modes: (1) pass 'insight' to record, (2) pass 'query' to "
+        "search by text, (3) pass only 'tags' to browse by tag."
     ),
     "input_schema": {
         "type": "object",
@@ -166,7 +176,10 @@ LOOP_INSIGHT_SCHEMA = {
             "tags": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Short tags for later retrieval (e.g. ['schema', 'sqlite']).",
+                "description": (
+                    "Short tags for later retrieval (e.g. ['schema', 'sqlite']). "
+                    "In record mode, attaches tags. In query/browse mode, filters by tag."
+                ),
                 "default": [],
             },
             "query": {
@@ -178,7 +191,7 @@ LOOP_INSIGHT_SCHEMA = {
             },
             "page_size": {
                 "type": "integer",
-                "description": "Max results per page in query mode (default 100). No cap — any value is honored.",
+                "description": "Max results per page in query/browse mode (default 100). No cap — any value is honored.",
                 "default": 100,
             },
             "after_id": {
@@ -393,6 +406,19 @@ def make_handlers(phase_manager, get_active_goal_state):
             )
             if state.wait_renewal:
                 state.last_activity_time = now
+
+        # Advance to next phase if requested
+        if args.get("advance"):
+            advanced = phase_manager.advance_phase(goal_id, state)
+            if advanced:
+                new_phase = state.current_phase
+                result["advanced"] = True
+                result["new_phase"] = new_phase.name if new_phase else "none"
+                result["new_phase_criteria"] = new_phase.criteria if new_phase else ""
+            else:
+                result["advanced"] = False
+                result["advance_note"] = "Already on the final phase."
+
         return result
 
     def handle_loop_plan(args, **kw):
@@ -450,14 +476,20 @@ def make_handlers(phase_manager, get_active_goal_state):
         goal_id, state = get_active_goal_state()
         if not goal_id:
             return {"error": "No active goal with phases."}
+
+        tags = args.get("tags", [])
+        page_size = args.get("page_size", 100)
+        after_id = args.get("after_id")
+
+        # Mode 1: query by text (optionally filtered by tags)
         if "query" in args and args["query"]:
-            page_size = args.get("page_size", 100)
-            after_id = args.get("after_id")
             results = phase_manager.get_insights(
-                query=args["query"], limit=page_size, after_id=after_id,
+                query=args["query"], tags=tags if tags else None,
+                limit=page_size, after_id=after_id,
             )
             cross = phase_manager.get_cross_task_insights(
                 exclude_goal_id=goal_id, query=args["query"],
+                tags=tags if tags else None,
                 limit=page_size, after_id=after_id,
             )
             next_cursor = None
@@ -471,14 +503,38 @@ def make_handlers(phase_manager, get_active_goal_state):
                 "next_cursor": next_cursor,
                 "page_size": page_size,
             }
+
+        # Mode 2: browse by tags (no text query, no insight to record)
+        if tags and ("insight" not in args or not args.get("insight")):
+            results = phase_manager.get_insights(
+                goal_id=goal_id, tags=tags,
+                limit=page_size, after_id=after_id,
+            )
+            cross = phase_manager.get_cross_task_insights(
+                exclude_goal_id=goal_id, tags=tags,
+                limit=page_size, after_id=after_id,
+            )
+            next_cursor = None
+            all_results = results + cross
+            if all_results:
+                next_cursor = min(r["id"] for r in all_results)
+            return {
+                "browse_tags": tags,
+                "this_task": results,
+                "cross_task": cross,
+                "next_cursor": next_cursor,
+                "page_size": page_size,
+            }
+
+        # Mode 3: record a new insight
         if "insight" not in args or not args["insight"]:
-            return {"error": "Either insight or query is required."}
+            return {"error": "Provide insight (to record), query (to search), or tags (to browse)."}
         phase_name = state.current_phase.name if state.current_phase else ""
         record = InsightRecord(
             goal_id=goal_id,
             phase_name=phase_name,
             insight=args["insight"],
-            tags=args.get("tags", []),
+            tags=tags,
             is_live=True,
         )
         phase_manager.record_insight(record)
@@ -486,7 +542,7 @@ def make_handlers(phase_manager, get_active_goal_state):
             "recorded": True,
             "insight": args["insight"],
             "phase": phase_name,
-            "tags": args.get("tags", []),
+            "tags": tags,
         }
 
     def handle_loop_supersede(args, **kw):
