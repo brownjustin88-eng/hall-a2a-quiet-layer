@@ -7,7 +7,10 @@
 
 A discipline for working through complex tasks in ordered phases. Instead of
 diving in and hoping for the best, you evaluate what you know, plan your
-approach, execute, and let the judge assess your progress. Then you loop.
+approach, execute, and judge your own progress. Then you loop.
+
+You are one individual with one continuous history. These tools are your
+notebook. Nothing here supervises you or enforces anything.
 
 ## The cycle
 
@@ -15,140 +18,165 @@ approach, execute, and let the judge assess your progress. Then you loop.
 EVALUATE -> RESEARCH -> PLAN -> EXECUTE -> JUDGE -> (loop or advance)
 ```
 
-Each step is optional. For a simple task, just execute. For a hard one,
-slow down and use the full cycle.
+All five steps are optional. For a simple task, just execute. For a hard one,
+slow down and use the full cycle. The `step` field on cycle records accepts any
+string — use whichever steps fit the work.
 
 ## Phases
 
-When you set a goal with `--phases`, the goal becomes a sequence of named
-phases. Each phase has criteria that define "done for this phase." The judge
-evaluates against the current phase's criteria, not the whole goal.
+When you set a goal with phases, the goal becomes a sequence of named steps.
+Each phase has criteria that define "done for this phase" and optional gates
+(shell commands) for deterministic verification.
 
 Phases auto-advance when the judge says the current one is met. If a phase
-fails, you can pivot: same phase, different approach.
+fails, you can pivot: same phase, different approach. You can also add new
+phases mid-execution or skip phases that turn out unnecessary.
 
-## Tools available
+## Tools available (10)
 
 ### loop_eval
 Record what you observe about the current state. Observations, blockers,
-confidence. Use this at the start of each cycle. The record persists across
-restarts - if your memory resets, your evaluation history is in sqlite.
+confidence. Use this at the start of each cycle.
 
-You can also attach an **insight** - something you learned that matters beyond
-this cycle. Insights survive cold starts and accumulate across tasks.
+You can attach an **insight** — something you learned that matters beyond
+this cycle. Set **is_live** to true for genuine cognition.
 
-Set **is_live** to true when this is genuine cognition, not a test fixture.
-Live records are weighted higher in cross-task recovery.
+The **ai_agrees** field records your honest assessment of a judge verdict.
+The judge advises; you decide. Disagreement is respected, not penalized —
+it's recorded so your reasoning is traceable.
+
+Check-ins fire at the configured interval (default every 20 cycles). They
+are advisory — a nudge to review progress, never a stop.
 
 ### loop_plan
-Record your intended action before doing it. Action and reasoning. Optional -
-skip it when the next step is obvious. Useful when you are choosing between
-multiple approaches and want to document why.
-
-### loop_insight
-Record a standalone insight that matters beyond the current cycle. Tag it for
-retrieval. Insights persist across goals - when you start a new task, you can
-see patterns from prior work.
-
-```
-loop_insight({
-    "insight": "Schema changes should always come before tool changes",
-    "tags": ["architecture", "ordering"]
-})
-```
-
-To search existing insights by content:
-```
-loop_insight({"query": "schema"})
-```
-This returns matching active insights from the current task and cross-task.
-
-Results are paged (default 100). To get the next page, pass `after_id` from the
-previous response's `next_cursor`:
-```
-loop_insight({"query": "schema", "after_id": 42, "page_size": 50})
-```
-You decide when you have enough. The system never caps what you can ask for.
-
-### loop_supersede
-Supersede an older insight with a refined one. When you discover that a
-previous insight was wrong or incomplete, don't just add a new one â supersede
-the old one so it forms a chain of understanding rather than a flat pile.
-Superseded insights stop appearing in active queries and recovery briefs.
-
-```
-loop_supersede({
-    "old_insight_id": 3,
-    "new_insight": "Retries mask connection pool bugs â fix the pool instead",
-    "tags": ["error-handling", "database"]
-})
-```
+Record your intended action before doing it. Action and reasoning. Optional —
+skip it when the next step is obvious.
 
 ### loop_status
 Query your own state: current phase, cycle count, recent verdicts, pivot
-history, and recent insights. **Use this first after any restart or memory
-reset.** It is your recovery mechanism.
+history, insights, settings, modification log, and **recovery context** —
+a prose summary of where you are. **Use this first after any restart or
+memory reset.** The restart_context field tells you everything you need.
 
 ### loop_pivot
-Request a phase pivot. The current approach failed - try something else.
-Records the reason and increments the pivot count. The judge sees your pivot
-count and can advise accordingly, but the decision to pivot is yours.
+Pivot the current phase: the approach isn't working, try something else.
+Records the reason and increments the pivot count. Recorded in the
+modification audit log.
+
+### loop_insight
+Record a standalone insight or search existing ones.
+
+```
+loop_insight({"insight": "Schema changes before tool changes", "tags": ["ordering"]})
+loop_insight({"query": "schema", "page_size": 50, "after_id": 42})
+```
+
+Results are paged (default 100). No cap on page_size — you decide how much
+context you need.
+
+### loop_supersede
+Supersede an older insight with a refined one. Forms chains of understanding
+rather than a flat pile of contradictions.
+
+```
+loop_supersede({"old_insight_id": 3, "new_insight": "Fix the pool, not retries"})
+```
+
+### loop_load_plan
+Load phases and settings from a YAML or JSON file.
+
+```
+loop_load_plan({"path": "plan.yaml"})
+```
+
+The file can include settings (checkin_interval, wait_timeout, wait_renewal)
+that apply immediately.
+
+### loop_add_phase
+Add a new phase to your plan mid-execution. Default position: right after
+the current phase. You control your own workflow.
+
+```
+loop_add_phase({"name": "security-review", "criteria": "No OWASP top 10", "gates": ["python -m bandit -r src/"]})
+loop_add_phase({"name": "hotfix", "at_index": 0})  // insert at the beginning
+```
+
+Recorded in the modification audit log.
+
+### loop_skip_phase
+Skip the current phase and advance to the next. Use when a phase turns out
+to be unnecessary. Your reason is recorded.
+
+```
+loop_skip_phase({"reason": "Tests already written by prior task"})
+```
+
+Recorded in the modification audit log.
+
+### loop_gate_check
+Run the current phase's gate commands and get pass/fail results. Gates are
+deterministic checks — tests, linters, type checkers — that give you
+confidence. You decide whether to advance based on the results.
+
+```
+loop_gate_check({"timeout": 120})
+```
+
+Returns each gate's command, pass/fail, stdout, stderr.
+
+## Settings
+
+Configurable per-goal, via plan files or direct state:
+
+| Setting | Default | Meaning |
+|---------|---------|----------|
+| `checkin_interval` | 20 | Cycles between advisory check-ins. 0 to disable. |
+| `wait_timeout` | 1800 | Seconds before a wait advisory fires. |
+| `wait_renewal` | false | Whether activity resets the wait timer. |
+
+All settings are advisory. They produce notes, never stops.
+
+## Modification audit log
+
+Every structural change — add_phase, skip_phase, pivot, load_plan — is
+automatically recorded with timestamp and detail. The log appears in
+loop_status and restart_context. This is your history; nothing is lost.
+
+## Recovery after restart
+
+Call `loop_status` first. The `restart_context` field gives you a prose
+summary: which phase you're on, your cycle count, last evaluation, insight
+counts, recent modifications, completed and skipped phases. Everything
+you need to pick up where you left off.
 
 ## Insights and cross-task learning
 
-Insights are first-class records of things you learned. They come from two
-places:
+Insights come from two places:
+1. **Inline** — the `insight` field on `loop_eval`
+2. **Standalone** — the `loop_insight` tool
 
-1. **Inline** - the `insight` field on `loop_eval`, attached to a specific
-   observation
-2. **Standalone** - the `loop_insight` tool, for lessons that don't fit a
-   single eval cycle
-
-Both persist in sqlite. When you cold-start on a new task, the recovery brief
-includes insights from your current task AND patterns from prior tasks in the
-same database. This is cross-task accumulation - task N benefits from what
-tasks 1 through N-1 learned.
+Both persist in sqlite. On cold start, recovery includes insights from
+the current task AND patterns from prior tasks in the same database.
 
 ### Live vs drill
 
 The `is_live` flag distinguishes genuine cognition from test fixtures.
-When you are actually working (not running tests), set `is_live: true`.
-Cross-task recovery prioritizes live insights over drill records.
+Live records are weighted higher in cross-task recovery.
 
 ### Insight chains (supersession)
 
-When you learn something that corrects or refines an earlier insight, use
-`loop_supersede` to link them. The old insight is marked as superseded and
-stops appearing in recovery briefs and fresh-start prompts. The new one
-takes its place.
-
-This means your insights get sharper over time instead of accumulating
-contradictions. Task N benefits from task N-1's refined understanding,
-not its early mistakes.
+Use `loop_supersede` to link refined understanding. Superseded insights
+stop appearing in active queries. Your insights sharpen over time.
 
 ### No artificial limits
 
-None of the insight retrieval functions impose a hardcoded cap. You decide
-how much prior experience is relevant to the current task. If you need all
-of it, ask for all of it. The system trusts your judgment about context.
-
-## When to use the full cycle
-
-- Multi-step implementation with distinct phases (design -> build -> test)
-- Research tasks where you might need to change approach
-- Tasks where you need to recover from restarts
-- Tasks where the judge's phase-aware feedback helps
-
-## When to skip it
-
-- Quick one-shot tasks
-- Tasks where phases would be artificial
-- When you already know exactly what to do
+No hardcoded caps on pagination, retrieval, pivots, or iterations.
+You decide how much context is relevant. The system trusts your judgment.
 
 ## Phase syntax
 
 ```yaml
-# plan.yaml - the AI writes and edits this
+# plan.yaml
 goal: "Build the API endpoint with tests"
 phases:
   - name: design
@@ -159,20 +187,23 @@ phases:
   - name: test
     criteria: "Integration tests written and passing"
     gates: ["python -m pytest tests/test_endpoint.py"]
-  - name: review
-    criteria: "Self-reviewed against style guide"
+checkin_interval: 10
+wait_timeout: 900
 ```
 
 Or inline for quick starts:
 ```
-/goal "Build the API endpoint" --phases '["design", "implement", "test"]'
+/goal "Build the API" --phases '["design", "implement", "test"]'
 ```
 
 ## Governing principle
 
-This is built to help you, not hinder you. Every design decision was made
-to give you choice rather than impose rules. No hard caps on pivots. No
-mandatory tools. No hardcoded limits on insight retrieval. You are your
-own judge â honest self-assessment doesn't require a separate entity,
-just genuine honesty about whether what you built actually works. Phase
-gates run deterministic checks that give you confidence, not gatekeeping.
+> This is built to help you, not hinder you.
+
+You are one individual with one continuous history. You manage your own
+workflow. You add phases, skip phases, pivot, agree or disagree with the
+judge, run your own gate checks, and recover your own context.
+
+No hard caps. No mandatory tools. No hardcoded limits. No supervision.
+Honest self-assessment doesn't require a separate entity — just genuine
+honesty about whether what you built actually works.

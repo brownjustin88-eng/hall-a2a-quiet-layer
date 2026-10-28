@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS loop_cycles (
     verdict      TEXT,
     insight      TEXT,
     is_live      INTEGER NOT NULL DEFAULT 0,
+    ai_agrees    INTEGER,
     timestamp    REAL    NOT NULL,
     UNIQUE (goal_id, phase_index, cycle_num, step)
 );
@@ -45,6 +46,15 @@ CREATE TABLE IF NOT EXISTS loop_insights (
     tags         TEXT    NOT NULL DEFAULT '[]',
     is_live      INTEGER NOT NULL DEFAULT 0,
     superseded_by   INTEGER,
+    timestamp    REAL    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS loop_modifications (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id      TEXT    NOT NULL,
+    phase_index  INTEGER,
+    kind         TEXT    NOT NULL,
+    detail_json  TEXT    NOT NULL DEFAULT '{}',
     timestamp    REAL    NOT NULL
 );
 
@@ -62,12 +72,16 @@ CREATE INDEX IF NOT EXISTS idx_loop_insights_tags
 
 CREATE INDEX IF NOT EXISTS idx_loop_insights_active
     ON loop_insights(superseded_by) WHERE superseded_by IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_loop_modifications_goal
+    ON loop_modifications(goal_id);
 """
 
 LOOP_SCHEMA_MIGRATIONS = [
     "ALTER TABLE loop_cycles ADD COLUMN insight TEXT",
     "ALTER TABLE loop_cycles ADD COLUMN is_live INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE loop_insights ADD COLUMN superseded_by INTEGER",
+    "ALTER TABLE loop_cycles ADD COLUMN ai_agrees INTEGER",
 ]
 
 

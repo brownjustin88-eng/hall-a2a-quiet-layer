@@ -1,4 +1,4 @@
-"""Seven loop_engine tools — Hermes registry compatible.
+"""Ten loop_engine tools — Hermes registry compatible.
 
 In a real fork: this file goes to tools/loop_engine.py and registers
 via tools/registry.py at import time. The toolset entry goes in toolsets.py.
@@ -15,7 +15,8 @@ TOOLSET_ENTRY = {
     "loop_engine": {
         "description": "Deliberate execution loop tools",
         "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot",
-                  "loop_insight", "loop_supersede", "loop_load_plan"],
+                  "loop_insight", "loop_supersede", "loop_load_plan",
+                  "loop_add_phase", "loop_skip_phase", "loop_gate_check"],
     }
 }
 
@@ -61,6 +62,14 @@ LOOP_EVAL_SCHEMA = {
                 ),
                 "default": False,
             },
+            "ai_agrees": {
+                "type": "boolean",
+                "description": (
+                    "When recording after a judge verdict: do you agree? "
+                    "The judge advises but you decide. Record your honest "
+                    "assessment — disagreement is respected, not penalized."
+                ),
+            },
         },
         "required": ["observations"],
     },
@@ -98,8 +107,8 @@ LOOP_STATUS_SCHEMA = {
     "name": "loop_status",
     "description": (
         "Query your own loop state: current phase, cycle count, "
-        "recent verdicts, pivot history, and insights. Use this after a restart "
-        "or memory reset to recover context."
+        "recent verdicts, pivot history, insights, and recovery context. "
+        "Use this after a restart or memory reset to recover where you were."
     ),
     "input_schema": {
         "type": "object",
@@ -232,20 +241,91 @@ LOOP_LOAD_PLAN_SCHEMA = {
     },
 }
 
+LOOP_ADD_PHASE_SCHEMA = {
+    "name": "loop_add_phase",
+    "description": (
+        "Add a new phase to your plan mid-execution. You control your own "
+        "workflow — add phases when the task shape changes. By default the "
+        "new phase goes right after the current one."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "name": {
+                "type": "string",
+                "description": "Name of the new phase.",
+            },
+            "criteria": {
+                "type": "string",
+                "description": "What 'done' looks like for this phase.",
+                "default": "",
+            },
+            "gates": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Shell commands that must pass before advancing.",
+                "default": [],
+            },
+            "at_index": {
+                "type": "integer",
+                "description": "Insert position (0-based). Omit to place after current phase.",
+            },
+        },
+        "required": ["name"],
+    },
+}
+
+LOOP_SKIP_PHASE_SCHEMA = {
+    "name": "loop_skip_phase",
+    "description": (
+        "Skip the current phase and move to the next. Use when a phase "
+        "turns out to be unnecessary. The skip is recorded with your reason."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "reason": {
+                "type": "string",
+                "description": "Why this phase is being skipped.",
+            },
+        },
+        "required": ["reason"],
+    },
+}
+
+LOOP_GATE_CHECK_SCHEMA = {
+    "name": "loop_gate_check",
+    "description": (
+        "Run the current phase's gate commands and report results. "
+        "Gates are deterministic checks (tests, linters, type checkers) "
+        "that give you confidence before advancing. You decide whether "
+        "to advance based on the results — gates inform, not block."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "timeout": {
+                "type": "integer",
+                "description": "Seconds per gate command (default 60).",
+                "default": 60,
+            },
+        },
+        "required": [],
+    },
+}
+
 ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA,
                LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA, LOOP_SUPERSEDE_SCHEMA,
-               LOOP_LOAD_PLAN_SCHEMA]
+               LOOP_LOAD_PLAN_SCHEMA, LOOP_ADD_PHASE_SCHEMA,
+               LOOP_SKIP_PHASE_SCHEMA, LOOP_GATE_CHECK_SCHEMA]
 
 
 def make_handlers(phase_manager, get_active_goal_state):
     """Create tool handlers bound to a PhaseManager and goal state accessor.
 
     get_active_goal_state() should return (goal_id, PhasedGoalState) or (None, None).
-
-    In the real fork, these bind to GoalManager.active_goal and the session's
-    PhaseManager instance.
     """
-    from .goal_phases import CycleRecord, InsightRecord
+    from .goal_phases import CycleRecord, InsightRecord, PhaseSpec
 
     def handle_loop_eval(args, **kw):
         goal_id, state = get_active_goal_state()
@@ -253,6 +333,7 @@ def make_handlers(phase_manager, get_active_goal_state):
             return {"error": "No active goal with phases."}
         phase_idx = state.current_phase_index if state.has_phases else 0
         state.cycle_count += 1
+        ai_agrees = args.get("ai_agrees")
         record = CycleRecord(
             goal_id=goal_id,
             phase_index=phase_idx,
@@ -265,6 +346,7 @@ def make_handlers(phase_manager, get_active_goal_state):
             }),
             insight=args.get("insight"),
             is_live=args.get("is_live", False),
+            ai_agrees=ai_agrees,
         )
         phase_manager.record_cycle(record)
         current = state.current_phase
@@ -276,6 +358,8 @@ def make_handlers(phase_manager, get_active_goal_state):
             "phase": current.name if current else "none",
             "phase_criteria": current.criteria if current else "",
         }
+        if ai_agrees is not None:
+            result["ai_agrees"] = ai_agrees
         if checkin_due:
             result["checkin_due"] = True
             result["checkin_note"] = (
@@ -320,6 +404,8 @@ def make_handlers(phase_manager, get_active_goal_state):
             "wait_timeout": state.wait_timeout,
             "wait_renewal": state.wait_renewal,
         }
+        status["restart_context"] = phase_manager.restart_context(goal_id, state)
+        status["recent_modifications"] = phase_manager.get_modifications(goal_id, limit=5)
         return status
 
     def handle_loop_pivot(args, **kw):
@@ -338,7 +424,6 @@ def make_handlers(phase_manager, get_active_goal_state):
         goal_id, state = get_active_goal_state()
         if not goal_id:
             return {"error": "No active goal with phases."}
-        # Query mode: search existing insights
         if "query" in args and args["query"]:
             page_size = args.get("page_size", 100)
             after_id = args.get("after_id")
@@ -360,7 +445,6 @@ def make_handlers(phase_manager, get_active_goal_state):
                 "next_cursor": next_cursor,
                 "page_size": page_size,
             }
-        # Record mode
         if "insight" not in args or not args["insight"]:
             return {"error": "Either insight or query is required."}
         phase_name = state.current_phase.name if state.current_phase else ""
@@ -423,6 +507,58 @@ def make_handlers(phase_manager, get_active_goal_state):
             "settings": settings,
         }
 
+    def handle_loop_add_phase(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        spec = PhaseSpec(
+            name=args["name"],
+            criteria=args.get("criteria", ""),
+            gates=args.get("gates", []),
+        )
+        at_index = args.get("at_index")
+        idx = phase_manager.add_phase(goal_id, state, spec, at_index)
+        return {
+            "added": True,
+            "name": spec.name,
+            "at_index": idx,
+            "total_phases": len(state.phases),
+        }
+
+    def handle_loop_skip_phase(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        skipped_name = state.current_phase.name if state.current_phase else "none"
+        ok = phase_manager.skip_phase(goal_id, state, args["reason"])
+        if not ok:
+            return {"error": "Cannot skip the final phase."}
+        return {
+            "skipped": True,
+            "skipped_phase": skipped_name,
+            "now_on": state.current_phase.name if state.current_phase else "none",
+            "reason": args["reason"],
+        }
+
+    def handle_loop_gate_check(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        current = state.current_phase
+        if not current:
+            return {"error": "No active phase."}
+        if not current.gates:
+            return {"phase": current.name, "gates": [], "all_passed": True,
+                    "note": "No gates defined for this phase."}
+        timeout = args.get("timeout", 60)
+        results = phase_manager.run_gates(goal_id, state, timeout=timeout)
+        all_passed = all(r["passed"] for r in results)
+        return {
+            "phase": current.name,
+            "gates": results,
+            "all_passed": all_passed,
+        }
+
     return {
         "loop_eval": handle_loop_eval,
         "loop_plan": handle_loop_plan,
@@ -431,16 +567,14 @@ def make_handlers(phase_manager, get_active_goal_state):
         "loop_insight": handle_loop_insight,
         "loop_supersede": handle_loop_supersede,
         "loop_load_plan": handle_loop_load_plan,
+        "loop_add_phase": handle_loop_add_phase,
+        "loop_skip_phase": handle_loop_skip_phase,
+        "loop_gate_check": handle_loop_gate_check,
     }
 
 
 def register_tools(registry, phase_manager, get_active_goal_state):
-    """Register all tools with a Hermes-compatible registry.
-
-    In the real fork:
-        from tools.registry import registry
-        register_tools(registry, phase_manager, get_active_goal_state)
-    """
+    """Register all tools with a Hermes-compatible registry."""
     handlers = make_handlers(phase_manager, get_active_goal_state)
     for schema in ALL_SCHEMAS:
         registry.register(
@@ -448,5 +582,5 @@ def register_tools(registry, phase_manager, get_active_goal_state):
             toolset="loop_engine",
             schema=schema,
             handler=handlers[schema["name"]],
-            emoji="🔄",
+            emoji="\U0001f504",
         )

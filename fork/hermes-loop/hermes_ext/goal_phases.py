@@ -4,13 +4,15 @@ In a real Hermes fork, these become methods on GoalManager in goals.py.
 Here they operate on GoalState-compatible dicts and the loop schema tables.
 
 The AI chooses to use phases. A goal without phases works exactly as before.
+One individual, one continuous history. Nothing here supervises or enforces.
 """
 
 from __future__ import annotations
 import json
+import subprocess
 import time
 import sqlite3
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -49,6 +51,7 @@ class CycleRecord:
     verdict: Optional[str] = None
     insight: Optional[str] = None
     is_live: bool = False
+    ai_agrees: Optional[bool] = None
     timestamp: float = 0.0
 
 
@@ -64,11 +67,17 @@ class InsightRecord:
 
 
 @dataclass
-class PhasedGoalState:
-    """Extension fields that sit alongside Hermes GoalState.
+class ModificationRecord:
+    goal_id: str
+    kind: str
+    detail_json: str = "{}"
+    phase_index: int | None = None
+    timestamp: float = 0.0
 
-    In the real fork, these become fields on GoalState itself.
-    """
+
+@dataclass
+class PhasedGoalState:
+    """Extension fields that sit alongside Hermes GoalState."""
     phases: list[PhaseSpec] = field(default_factory=list)
     current_phase_index: int = 0
     pivot_count: int = 0
@@ -122,13 +131,12 @@ class PhasedGoalState:
 
 
 class PhaseManager:
-    """Manages phase lifecycle and cycle records in sqlite.
-
-    In the real fork, these methods merge into GoalManager.
-    """
+    """Manages phase lifecycle, cycle records, and modifications in sqlite."""
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
+
+    # --- Phase lifecycle ---
 
     def init_phases(self, goal_id: str, specs: list[PhaseSpec]) -> PhasedGoalState:
         now = time.time()
@@ -155,7 +163,6 @@ class PhaseManager:
     def advance_phase(self, goal_id: str, state: PhasedGoalState) -> bool:
         if state.is_final_phase:
             return False
-
         now = time.time()
         self.conn.execute(
             "UPDATE loop_phases SET status = 'completed', completed_at = ? "
@@ -168,6 +175,59 @@ class PhaseManager:
             "WHERE goal_id = ? AND phase_index = ?",
             (now, goal_id, state.current_phase_index),
         )
+        self.conn.commit()
+        return True
+
+    def add_phase(self, goal_id: str, state: PhasedGoalState,
+                  spec: PhaseSpec, at_index: int | None = None) -> int:
+        """Insert a new phase. Default: after current phase."""
+        if at_index is None:
+            at_index = state.current_phase_index + 1
+        at_index = max(0, min(at_index, len(state.phases)))
+        for i in range(len(state.phases) - 1, at_index - 1, -1):
+            self.conn.execute(
+                "UPDATE loop_phases SET phase_index = ? "
+                "WHERE goal_id = ? AND phase_index = ?",
+                (i + 1, goal_id, i),
+            )
+        self.conn.execute(
+            "INSERT INTO loop_phases "
+            "(goal_id, phase_index, name, criteria, gates_json, status) "
+            "VALUES (?, ?, ?, ?, ?, 'pending')",
+            (goal_id, at_index, spec.name, spec.criteria, json.dumps(spec.gates)),
+        )
+        state.phases.insert(at_index, spec)
+        if at_index <= state.current_phase_index:
+            state.current_phase_index += 1
+        self.record_modification(ModificationRecord(
+            goal_id=goal_id, kind="add_phase", phase_index=at_index,
+            detail_json=json.dumps({"name": spec.name, "criteria": spec.criteria}),
+        ))
+        self.conn.commit()
+        return at_index
+
+    def skip_phase(self, goal_id: str, state: PhasedGoalState,
+                   reason: str) -> bool:
+        """Skip the current phase. Returns False if on final phase."""
+        if state.is_final_phase:
+            return False
+        now = time.time()
+        skipped_index = state.current_phase_index
+        self.conn.execute(
+            "UPDATE loop_phases SET status = 'skipped', completed_at = ? "
+            "WHERE goal_id = ? AND phase_index = ?",
+            (now, goal_id, skipped_index),
+        )
+        state.current_phase_index += 1
+        self.conn.execute(
+            "UPDATE loop_phases SET status = 'active', started_at = ? "
+            "WHERE goal_id = ? AND phase_index = ?",
+            (now, goal_id, state.current_phase_index),
+        )
+        self.record_modification(ModificationRecord(
+            goal_id=goal_id, kind="skip_phase", phase_index=skipped_index,
+            detail_json=json.dumps({"reason": reason}),
+        ))
         self.conn.commit()
         return True
 
@@ -192,23 +252,34 @@ class PhaseManager:
             "WHERE goal_id = ? AND phase_index = ?",
             (now, goal_id, state.current_phase_index),
         )
+        self.record_modification(ModificationRecord(
+            goal_id=goal_id, kind="pivot", phase_index=state.current_phase_index,
+            detail_json=json.dumps({"reason": reason}),
+        ))
         self.conn.commit()
+
+    # --- Cycle records ---
 
     def record_cycle(self, record: CycleRecord) -> int:
         if record.timestamp == 0.0:
             record.timestamp = time.time()
+        ai_agrees_val = None
+        if record.ai_agrees is not None:
+            ai_agrees_val = 1 if record.ai_agrees else 0
         cur = self.conn.execute(
             "INSERT INTO loop_cycles "
             "(goal_id, phase_index, cycle_num, step, eval_json, plan_json, "
-            " result_json, verdict, insight, is_live, timestamp) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " result_json, verdict, insight, is_live, ai_agrees, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (record.goal_id, record.phase_index, record.cycle_num,
              record.step, record.eval_json, record.plan_json,
              record.result_json, record.verdict, record.insight,
-             1 if record.is_live else 0, record.timestamp),
+             1 if record.is_live else 0, ai_agrees_val, record.timestamp),
         )
         self.conn.commit()
         return cur.lastrowid
+
+    # --- Insights ---
 
     def record_insight(self, record: InsightRecord) -> int:
         if record.timestamp == 0.0:
@@ -241,7 +312,7 @@ class PhaseManager:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
-                params.append(f'%"{tag}"%')
+                params.append(f'"%{tag}%"')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query:
             clauses.append("insight LIKE ?")
@@ -290,6 +361,133 @@ class PhaseManager:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def supersede_insight(self, old_id: int, new_insight: str,
+                         tags: list[str] = None, goal_id: str = "",
+                         phase_name: str = "", is_live: bool = True) -> int:
+        record = InsightRecord(
+            goal_id=goal_id,
+            phase_name=phase_name,
+            insight=new_insight,
+            tags=tags or [],
+            is_live=is_live,
+        )
+        new_id = self.record_insight(record)
+        self.conn.execute(
+            "UPDATE loop_insights SET superseded_by = ? WHERE id = ?",
+            (new_id, old_id),
+        )
+        self.conn.commit()
+        return new_id
+
+    # --- Modifications audit log ---
+
+    def record_modification(self, record: ModificationRecord) -> int:
+        if record.timestamp == 0.0:
+            record.timestamp = time.time()
+        cur = self.conn.execute(
+            "INSERT INTO loop_modifications "
+            "(goal_id, phase_index, kind, detail_json, timestamp) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (record.goal_id, record.phase_index, record.kind,
+             record.detail_json, record.timestamp),
+        )
+        return cur.lastrowid
+
+    def get_modifications(self, goal_id: str, limit: int = 20) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM loop_modifications WHERE goal_id = ? "
+            "ORDER BY timestamp DESC LIMIT ?",
+            (goal_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- Gate runner ---
+
+    def run_gates(self, goal_id: str, state: PhasedGoalState,
+                  timeout: int = 60) -> list[dict]:
+        """Run the current phase's gate commands and return results."""
+        current = state.current_phase
+        if not current or not current.gates:
+            return []
+        results = []
+        for gate_cmd in current.gates:
+            try:
+                proc = subprocess.run(
+                    gate_cmd, shell=True, capture_output=True,
+                    text=True, timeout=timeout,
+                )
+                results.append({
+                    "command": gate_cmd,
+                    "passed": proc.returncode == 0,
+                    "returncode": proc.returncode,
+                    "stdout": proc.stdout[-500:] if proc.stdout else "",
+                    "stderr": proc.stderr[-500:] if proc.stderr else "",
+                })
+            except subprocess.TimeoutExpired:
+                results.append({
+                    "command": gate_cmd,
+                    "passed": False,
+                    "returncode": -1,
+                    "stdout": "",
+                    "stderr": f"Timed out after {timeout}s",
+                })
+        return results
+
+    # --- Recovery ---
+
+    def restart_context(self, goal_id: str, state: PhasedGoalState) -> str:
+        """Generate prose recovery context for after a restart."""
+        parts = []
+        current = state.current_phase
+        if current:
+            parts.append(
+                f"Phase {state.current_phase_index + 1} of {len(state.phases)} "
+                f"({current.name}), cycle {state.cycle_count}."
+            )
+            if current.criteria:
+                parts.append(f"Criteria: {current.criteria}")
+        else:
+            parts.append(f"No phases active, cycle {state.cycle_count}.")
+
+        if state.pivot_count > 0:
+            parts.append(f"{state.pivot_count} pivot(s) so far.")
+
+        cycles = self.get_cycles(goal_id, limit=1)
+        if cycles:
+            last = cycles[0]
+            if last.get("eval_json"):
+                try:
+                    ev = json.loads(last["eval_json"])
+                    obs = ev.get("observations", "")
+                    conf = ev.get("confidence", "?")
+                    parts.append(f'Last eval: "{obs[:200]}" (confidence {conf})')
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+        insights = self.get_insights(goal_id=goal_id)
+        cross = self.get_cross_task_insights(exclude_goal_id=goal_id)
+        if insights or cross:
+            parts.append(
+                f"{len(insights)} insight(s) this task"
+                + (f", {len(cross)} from prior tasks." if cross else ".")
+            )
+
+        mods = self.get_modifications(goal_id, limit=3)
+        if mods:
+            parts.append(f"Recent changes: {', '.join(m['kind'] for m in mods)}.")
+
+        phases = self.get_phases(goal_id)
+        completed = [p for p in phases if p.status == "completed"]
+        skipped = [p for p in phases if p.status == "skipped"]
+        if completed:
+            parts.append(f"Completed: {', '.join(p.name for p in completed)}.")
+        if skipped:
+            parts.append(f"Skipped: {', '.join(p.name for p in skipped)}.")
+
+        return " ".join(parts)
+
+    # --- Cycles and status ---
+
     def get_cycles(self, goal_id: str, phase_index: int = None,
                    limit: int = 20) -> list[dict]:
         if phase_index is not None:
@@ -305,29 +503,6 @@ class PhaseManager:
                 (goal_id, limit),
             ).fetchall()
         return [dict(r) for r in rows]
-
-    def supersede_insight(self, old_id: int, new_insight: str,
-                         tags: list[str] = None, goal_id: str = "",
-                         phase_name: str = "", is_live: bool = True) -> int:
-        """Record a new insight that supersedes an older one.
-
-        The old insight is marked with superseded_by pointing to the new one.
-        This creates a chain of refined understanding rather than a flat pile.
-        """
-        record = InsightRecord(
-            goal_id=goal_id,
-            phase_name=phase_name,
-            insight=new_insight,
-            tags=tags or [],
-            is_live=is_live,
-        )
-        new_id = self.record_insight(record)
-        self.conn.execute(
-            "UPDATE loop_insights SET superseded_by = ? WHERE id = ?",
-            (new_id, old_id),
-        )
-        self.conn.commit()
-        return new_id
 
     def get_status(self, goal_id: str, state: PhasedGoalState) -> dict:
         phases = self.get_phases(goal_id)
