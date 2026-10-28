@@ -207,3 +207,53 @@ judge, run your own gate checks, and recover your own context.
 No hard caps. No mandatory tools. No hardcoded limits. No supervision.
 Honest self-assessment doesn't require a separate entity — just genuine
 honesty about whether what you built actually works.
+
+## Wait barrier
+
+The wait barrier tracks elapsed time and fires an advisory in loop_eval
+when the configured `wait_timeout` is exceeded.
+
+- **wait_renewal = false** (default): timer starts at goal creation.
+  Measures total time from when init_phases was called.
+- **wait_renewal = true**: timer resets on each loop_eval cycle.
+  Measures time since last activity.
+
+When the barrier fires, the eval response includes:
+```json
+{
+  "wait_advisory": true,
+  "wait_note": "Wait barrier: 1800s elapsed since goal start. Are you stuck?"
+}
+```
+
+This is advisory. It tells you time has passed. You decide what to do.
+
+## Programmatic entry point (live_session.py)
+
+For programmatic use outside the Hermes tool-call loop:
+
+```python
+from hermes_ext.live_session import create_session, resume_session
+
+# New session
+s = create_session("my-goal", phases=[
+    {"name": "design", "criteria": "decided"},
+    {"name": "build", "gates": ["python -m pytest"]},
+], settings={"checkin_interval": 10})
+
+# Use shorthand methods
+s.eval("Starting fresh", confidence=0.3)
+s.plan("Design the schema", "it's the foundation")
+s.insight("Always validate at boundaries")
+s.gate_check()
+s.pivot("wrong approach")
+s.skip_phase("not needed")
+s.add_phase("cleanup", "all temp files removed")
+brief = s.recovery_brief()
+status = s.status()
+s.close()
+
+# Resume later
+s = resume_session("my-goal", db_path="loop.db")
+print(s.recovery_brief())  # full context restored
+```
