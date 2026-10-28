@@ -1,4 +1,4 @@
-"""Five loop_engine tools — Hermes registry compatible.
+"""Seven loop_engine tools — Hermes registry compatible.
 
 In a real fork: this file goes to tools/loop_engine.py and registers
 via tools/registry.py at import time. The toolset entry goes in toolsets.py.
@@ -14,7 +14,8 @@ from typing import Callable
 TOOLSET_ENTRY = {
     "loop_engine": {
         "description": "Deliberate execution loop tools",
-        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot", "loop_insight", "loop_supersede"],
+        "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot",
+                  "loop_insight", "loop_supersede", "loop_load_plan"],
     }
 }
 
@@ -168,7 +169,7 @@ LOOP_INSIGHT_SCHEMA = {
             },
             "page_size": {
                 "type": "integer",
-                "description": "Max results per page in query mode (default 100).",
+                "description": "Max results per page in query mode (default 100). No cap — any value is honored.",
                 "default": 100,
             },
             "after_id": {
@@ -211,8 +212,29 @@ LOOP_SUPERSEDE_SCHEMA = {
     },
 }
 
+LOOP_LOAD_PLAN_SCHEMA = {
+    "name": "loop_load_plan",
+    "description": (
+        "Load phases and settings from a YAML or JSON plan file. "
+        "The file format matches what SKILL.md documents. "
+        "Initializes phases for the active goal and applies any settings "
+        "(checkin_interval, wait_timeout, wait_renewal) from the file."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "Path to the plan file (YAML or JSON).",
+            },
+        },
+        "required": ["path"],
+    },
+}
+
 ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA,
-               LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA, LOOP_SUPERSEDE_SCHEMA]
+               LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA, LOOP_SUPERSEDE_SCHEMA,
+               LOOP_LOAD_PLAN_SCHEMA]
 
 
 def make_handlers(phase_manager, get_active_goal_state):
@@ -246,12 +268,22 @@ def make_handlers(phase_manager, get_active_goal_state):
         )
         phase_manager.record_cycle(record)
         current = state.current_phase
-        return {
+        checkin_due = (state.checkin_interval > 0 and
+                       state.cycle_count % state.checkin_interval == 0)
+        result = {
             "recorded": True,
             "cycle": state.cycle_count,
             "phase": current.name if current else "none",
             "phase_criteria": current.criteria if current else "",
         }
+        if checkin_due:
+            result["checkin_due"] = True
+            result["checkin_note"] = (
+                f"Cycle {state.cycle_count}: self-check-in. "
+                f"Review progress and decide whether to continue, "
+                f"adjust, or pivot. This is advisory, not a stop."
+            )
+        return result
 
     def handle_loop_plan(args, **kw):
         goal_id, state = get_active_goal_state()
@@ -283,6 +315,11 @@ def make_handlers(phase_manager, get_active_goal_state):
         status = phase_manager.get_status(goal_id, state)
         if not args.get("include_cycles", True):
             status.pop("recent_cycles", None)
+        status["settings"] = {
+            "checkin_interval": state.checkin_interval,
+            "wait_timeout": state.wait_timeout,
+            "wait_renewal": state.wait_renewal,
+        }
         return status
 
     def handle_loop_pivot(args, **kw):
@@ -360,6 +397,32 @@ def make_handlers(phase_manager, get_active_goal_state):
             "new_insight_id": new_id,
         }
 
+    def handle_loop_load_plan(args, **kw):
+        goal_id, state = get_active_goal_state()
+        if not goal_id:
+            return {"error": "No active goal with phases."}
+        from .plan_loader import load_plan
+        try:
+            plan = load_plan(args["path"])
+        except (FileNotFoundError, ValueError) as e:
+            return {"error": str(e)}
+        phase_manager.init_phases(goal_id, plan["phases"])
+        state.phases = plan["phases"]
+        state.current_phase_index = 0
+        settings = plan.get("settings", {})
+        if "checkin_interval" in settings:
+            state.checkin_interval = settings["checkin_interval"]
+        if "wait_timeout" in settings:
+            state.wait_timeout = settings["wait_timeout"]
+        if "wait_renewal" in settings:
+            state.wait_renewal = settings["wait_renewal"]
+        return {
+            "loaded": True,
+            "goal": plan["goal"],
+            "phases": [p.name for p in plan["phases"]],
+            "settings": settings,
+        }
+
     return {
         "loop_eval": handle_loop_eval,
         "loop_plan": handle_loop_plan,
@@ -367,11 +430,12 @@ def make_handlers(phase_manager, get_active_goal_state):
         "loop_pivot": handle_loop_pivot,
         "loop_insight": handle_loop_insight,
         "loop_supersede": handle_loop_supersede,
+        "loop_load_plan": handle_loop_load_plan,
     }
 
 
 def register_tools(registry, phase_manager, get_active_goal_state):
-    """Register all five tools with a Hermes-compatible registry.
+    """Register all tools with a Hermes-compatible registry.
 
     In the real fork:
         from tools.registry import registry

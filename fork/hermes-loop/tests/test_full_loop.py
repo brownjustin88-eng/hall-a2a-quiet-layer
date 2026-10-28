@@ -370,6 +370,33 @@ class TestFullLoop:
         assert len(completed) == 3
         assert status["current_phase"] == "assess"
 
+    def test_checkin_fires_at_interval(self):
+        """Check-in flag appears at the configured interval."""
+        specs = [PhaseSpec("work", "Do work")]
+        state, h = self._make_session("checkin-test", specs)
+        state.checkin_interval = 3
+
+        # Cycles 1 and 2: no check-in
+        r1 = h["loop_eval"]({"observations": "Cycle 1"})
+        assert "checkin_due" not in r1
+        r2 = h["loop_eval"]({"observations": "Cycle 2"})
+        assert "checkin_due" not in r2
+
+        # Cycle 3: check-in fires
+        r3 = h["loop_eval"]({"observations": "Cycle 3"})
+        assert r3["checkin_due"] is True
+        assert "advisory" in r3["checkin_note"].lower()
+
+        # Cycles 4 and 5: no check-in again
+        r4 = h["loop_eval"]({"observations": "Cycle 4"})
+        assert "checkin_due" not in r4
+        r5 = h["loop_eval"]({"observations": "Cycle 5"})
+        assert "checkin_due" not in r5
+
+        # Cycle 6: check-in fires again
+        r6 = h["loop_eval"]({"observations": "Cycle 6"})
+        assert r6["checkin_due"] is True
+
 
 class TestPagination:
     """Cursor-based pagination for insight queries."""
@@ -463,3 +490,62 @@ class TestPagination:
         ids2 = {r["id"] for r in page2}
         assert ids1.isdisjoint(ids2)
         assert all(i < cursor for i in ids2)
+
+    def test_supersession_cursor_stability(self):
+        """Cursor stays stable when insights are superseded between pages.
+
+        Scenario: fetch page 1, then supersede an insight that would appear
+        on page 2, then fetch page 2. The cursor should still return the
+        correct rows with nothing skipped and nothing repeated.
+        """
+        specs = [PhaseSpec("work", "Do work")]
+        state = self.pm.init_phases("cursor-stable", specs)
+        handlers = make_handlers(self.pm, lambda: ("cursor-stable", state))
+
+        # Record 10 insights
+        for i in range(10):
+            handlers["loop_insight"]({"insight": f"Stable {i}: cursor test",
+                                      "tags": ["cursor"]})
+
+        # Fetch page 1 (newest 5)
+        r1 = handlers["loop_insight"]({"query": "Stable", "page_size": 5})
+        assert len(r1["this_task"]) == 5
+        page1_ids = {i["id"] for i in r1["this_task"]}
+        cursor = r1["next_cursor"]
+
+        # Now supersede one of the insights that would be on page 2
+        all_insights = self.pm.get_insights(goal_id="cursor-stable", active_only=False)
+        # Find an insight with id < cursor (would be on page 2)
+        page2_candidates = [i for i in all_insights if i["id"] < cursor]
+        assert len(page2_candidates) >= 1
+        target = page2_candidates[0]
+        self.pm.supersede_insight(
+            old_id=target["id"],
+            new_insight="Superseded between pages",
+            tags=["cursor"],
+            goal_id="cursor-stable",
+            phase_name="work",
+        )
+
+        # Fetch page 2 using the same cursor
+        # active_only=True by default, so the superseded insight won't appear
+        # but the new superseding insight has a HIGHER id than cursor, so it
+        # won't appear on this page either (it's newer). The remaining
+        # unsuperseded insights from the old page 2 should still be there.
+        r2 = handlers["loop_insight"]({"query": "Stable", "page_size": 5,
+                                        "after_id": cursor})
+        page2_ids = {i["id"] for i in r2["this_task"]}
+
+        # No overlap with page 1
+        assert page1_ids.isdisjoint(page2_ids)
+
+        # All page 2 ids are less than cursor
+        assert all(i < cursor for i in page2_ids)
+
+        # The superseded insight is NOT in the active results
+        assert target["id"] not in page2_ids
+
+        # But the total unique ids across both pages plus the superseded one
+        # account for all original insights
+        # Page 1 has 5 ids, page 2 has fewer (one was superseded)
+        assert len(page2_ids) == 4  # 5 minus the 1 superseded
