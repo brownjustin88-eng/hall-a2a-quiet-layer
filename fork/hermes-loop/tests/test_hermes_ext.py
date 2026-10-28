@@ -84,6 +84,24 @@ class TestPhasedGoalState(unittest.TestCase):
         self.assertEqual(restored.pivot_count, 2)
         self.assertEqual(restored.phases[0].gates, ["gate1"])
 
+    def test_settings_round_trip(self):
+        specs = [PhaseSpec("a")]
+        state = PhasedGoalState(
+            phases=specs, checkin_interval=10,
+            wait_timeout=900, wait_renewal=True,
+        )
+        d = state.to_dict()
+        restored = PhasedGoalState.from_dict(d)
+        self.assertEqual(restored.checkin_interval, 10)
+        self.assertEqual(restored.wait_timeout, 900)
+        self.assertTrue(restored.wait_renewal)
+
+    def test_settings_defaults(self):
+        state = PhasedGoalState()
+        self.assertEqual(state.checkin_interval, 20)
+        self.assertEqual(state.wait_timeout, 1800)
+        self.assertFalse(state.wait_renewal)
+
 
 class TestPhaseManager(unittest.TestCase):
     def setUp(self):
@@ -279,7 +297,7 @@ class TestTools(unittest.TestCase):
 
     def test_toolset_entry(self):
         self.assertIn("loop_engine", TOOLSET_ENTRY)
-        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 6)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 7)
 
     def test_loop_eval(self):
         result = self.handlers["loop_eval"]({"observations": "looks good", "confidence": 0.8})
@@ -310,6 +328,8 @@ class TestTools(unittest.TestCase):
         self.assertEqual(result["current_phase"], "design")
         self.assertIn("recent_cycles", result)
         self.assertIn("recent_insights", result)
+        self.assertIn("settings", result)
+        self.assertEqual(result["settings"]["checkin_interval"], 20)
 
     def test_loop_pivot(self):
         result = self.handlers["loop_pivot"]({"reason": "approach A too complex"})
@@ -362,6 +382,32 @@ class TestTools(unittest.TestCase):
         handlers = make_handlers(self.pm, lambda: (None, None))
         result = handlers["loop_eval"]({"observations": "test"})
         self.assertIn("error", result)
+
+    def test_loop_load_plan(self):
+        # Write a temporary plan file
+        import yaml
+        plan = {
+            "goal": "Test goal",
+            "phases": [
+                {"name": "alpha", "criteria": "done alpha"},
+                {"name": "beta", "criteria": "done beta"},
+            ],
+            "checkin_interval": 5,
+            "wait_timeout": 600,
+        }
+        fd, path = tempfile.mkstemp(suffix=".yaml")
+        os.write(fd, yaml.dump(plan).encode())
+        os.close(fd)
+
+        result = self.handlers["loop_load_plan"]({"path": path})
+        os.unlink(path)
+
+        self.assertTrue(result["loaded"])
+        self.assertEqual(result["goal"], "Test goal")
+        self.assertEqual(result["phases"], ["alpha", "beta"])
+        self.assertEqual(result["settings"]["checkin_interval"], 5)
+        self.assertEqual(self.state.checkin_interval, 5)
+        self.assertEqual(self.state.wait_timeout, 600)
 
 
 class TestJudgePrompts(unittest.TestCase):
