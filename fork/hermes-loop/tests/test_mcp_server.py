@@ -32,13 +32,13 @@ class TestMCPServerInit(unittest.TestCase):
             "loop_eval", "loop_plan", "loop_status", "loop_pivot",
             "loop_insight", "loop_supersede", "loop_load_plan",
             "loop_add_phase", "loop_skip_phase", "loop_gate_check",
-            "loop_note",
+            "loop_gate_status", "loop_note",
         }
         self.assertEqual(names, expected)
 
     def test_tools_list_count(self):
         result = self.server._handle_tools_list({})
-        self.assertEqual(len(result["tools"]), 11)
+        self.assertEqual(len(result["tools"]), 12)
 
     def test_dispatch_initialize(self):
         msg = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
