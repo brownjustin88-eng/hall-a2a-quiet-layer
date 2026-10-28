@@ -354,7 +354,7 @@ class PhaseManager:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
-                params.append(f'%"{tag}"%')
+                params.append(f'"%{tag}%"')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query and not use_vector:
             clauses.append("insight LIKE ?")
@@ -384,7 +384,8 @@ class PhaseManager:
 
     def get_cross_task_insights(self, exclude_goal_id: str = None,
                                 live_only: bool = True, active_only: bool = True,
-                                query: str = None, limit: int = None,
+                                query: str = None, tags: list[str] = None,
+                                limit: int = None,
                                 after_id: int = None,
                                 embedding_provider=None) -> list[dict]:
         provider = embedding_provider or self.embedding_provider
@@ -399,6 +400,12 @@ class PhaseManager:
             clauses.append("is_live = 1")
         if active_only:
             clauses.append("superseded_by IS NULL")
+        if tags:
+            tag_clauses = []
+            for tag in tags:
+                tag_clauses.append("tags LIKE ?")
+                params.append(f'"%{tag}%"')
+            clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query and not use_vector:
             clauses.append("insight LIKE ?")
             params.append(f"%{query}%")
