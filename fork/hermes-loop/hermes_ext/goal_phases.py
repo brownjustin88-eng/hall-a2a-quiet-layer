@@ -73,6 +73,9 @@ class PhasedGoalState:
     current_phase_index: int = 0
     pivot_count: int = 0
     cycle_count: int = 0
+    checkin_interval: int = 20
+    wait_timeout: int = 1800
+    wait_renewal: bool = False
 
     @property
     def has_phases(self) -> bool:
@@ -99,6 +102,9 @@ class PhasedGoalState:
             "current_phase_index": self.current_phase_index,
             "pivot_count": self.pivot_count,
             "cycle_count": self.cycle_count,
+            "checkin_interval": self.checkin_interval,
+            "wait_timeout": self.wait_timeout,
+            "wait_renewal": self.wait_renewal,
         }
 
     @classmethod
@@ -109,6 +115,9 @@ class PhasedGoalState:
             current_phase_index=d.get("current_phase_index", 0),
             pivot_count=d.get("pivot_count", 0),
             cycle_count=d.get("cycle_count", 0),
+            checkin_interval=d.get("checkin_interval", 20),
+            wait_timeout=d.get("wait_timeout", 1800),
+            wait_renewal=d.get("wait_renewal", False),
         )
 
 
