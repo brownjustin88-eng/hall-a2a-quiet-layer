@@ -9,7 +9,9 @@ One individual, one continuous history. Nothing here supervises or enforces.
 
 from __future__ import annotations
 import json
+import os
 import subprocess
+import tempfile
 import time
 import sqlite3
 from dataclasses import dataclass, field
@@ -72,6 +74,8 @@ class ModificationRecord:
     kind: str
     detail_json: str = "{}"
     phase_index: int | None = None
+    individual: str = ""
+    reason: str = ""
     timestamp: float = 0.0
 
 
@@ -457,10 +461,11 @@ class PhaseManager:
             record.timestamp = time.time()
         cur = self.conn.execute(
             "INSERT INTO loop_modifications "
-            "(goal_id, phase_index, kind, detail_json, timestamp) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "(goal_id, phase_index, kind, detail_json, individual, reason, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (record.goal_id, record.phase_index, record.kind,
-             record.detail_json, record.timestamp),
+             record.detail_json, record.individual, record.reason,
+             record.timestamp),
         )
         return cur.lastrowid
 
@@ -475,48 +480,113 @@ class PhaseManager:
     # --- Gate runner ---
 
     def run_gates(self, goal_id: str, state: PhasedGoalState,
-                  timeout: int = 60) -> list[dict]:
+                  timeout: int = 60, output_dir: str = None) -> list[dict]:
         """Run the current phase's gate commands and return results.
 
         Gates never kill a running process. When timeout is reached,
         the gate reports 'still_running' and lets the AI decide.
         This is a check-in, not a cancellation.
+
+        Output goes to a file (not pipes) so long-running gates
+        never deadlock on the 64KB pipe buffer.
         """
         current = state.current_phase
         if not current or not current.gates:
             return []
+        if output_dir is None:
+            output_dir = tempfile.gettempdir()
+        os.makedirs(output_dir, exist_ok=True)
         results = []
         for gate_cmd in current.gates:
+            out_path = os.path.join(
+                output_dir,
+                f"gate_{goal_id}_{int(time.time())}_{os.getpid()}.log",
+            )
+            out_file = open(out_path, "w")
             proc = subprocess.Popen(
                 gate_cmd, shell=True,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdout=out_file, stderr=subprocess.STDOUT,
                 text=True,
             )
             try:
-                stdout, stderr = proc.communicate(timeout=timeout)
+                proc.wait(timeout=timeout)
+                out_file.close()
+                with open(out_path, "r") as f:
+                    output = f.read()
                 results.append({
                     "command": gate_cmd,
                     "passed": proc.returncode == 0,
                     "returncode": proc.returncode,
-                    "stdout": stdout[-500:] if stdout else "",
-                    "stderr": stderr[-500:] if stderr else "",
+                    "output": output[-2000:] if output else "",
+                    "output_path": out_path,
                 })
             except subprocess.TimeoutExpired:
+                out_file.close()
                 results.append({
                     "command": gate_cmd,
                     "passed": False,
                     "still_running": True,
                     "pid": proc.pid,
                     "returncode": None,
-                    "stdout": "",
-                    "stderr": "",
+                    "output_path": out_path,
                     "note": (
                         f"Gate still running after {timeout}s. "
                         f"Process {proc.pid} is alive. "
-                        f"You can wait longer, check output, or move on."
+                        f"Output collecting at {out_path}. "
+                        f"Use check_gate_pid({proc.pid}, '{out_path}') to check later."
                     ),
                 })
         return results
+
+    @staticmethod
+    def check_gate_pid(pid: int, output_path: str = None,
+                       tail_bytes: int = 4000) -> dict:
+        """Check whether a previously-started gate process has finished.
+
+        Returns pid, alive status, exit code (if finished), and
+        the tail of the output file. The AI decides when to call this.
+        """
+        import signal
+        alive = True
+        returncode = None
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            alive = False
+        except PermissionError:
+            pass
+
+        if not alive:
+            try:
+                _, status = os.waitpid(pid, os.WNOHANG)
+                if os.WIFEXITED(status):
+                    returncode = os.WEXITSTATUS(status)
+            except ChildProcessError:
+                returncode = None
+
+        output_tail = ""
+        if output_path and os.path.exists(output_path):
+            try:
+                size = os.path.getsize(output_path)
+                with open(output_path, "r") as f:
+                    if size > tail_bytes:
+                        f.seek(size - tail_bytes)
+                        f.readline()
+                    output_tail = f.read()
+            except OSError:
+                output_tail = "(could not read output file)"
+
+        result = {
+            "pid": pid,
+            "alive": alive,
+            "returncode": returncode,
+        }
+        if output_path:
+            result["output_path"] = output_path
+            result["output_tail"] = output_tail[-2000:] if output_tail else ""
+        if not alive and returncode is not None:
+            result["passed"] = returncode == 0
+        return result
 
     # --- Recovery ---
 
