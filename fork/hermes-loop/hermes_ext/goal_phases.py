@@ -238,6 +238,7 @@ class PhaseManager:
     def pivot_phase(self, goal_id: str, state: PhasedGoalState, reason: str) -> None:
         now = time.time()
         state.pivot_count += 1
+        state.cycle_count += 1
         self.conn.execute(
             "UPDATE loop_phases SET status = 'pivoted' "
             "WHERE goal_id = ? AND phase_index = ?",
