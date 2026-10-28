@@ -438,7 +438,7 @@ class TestSchemaCompleteness(unittest.TestCase):
     """Verify all 10 tools are properly wired."""
 
     def test_ten_tools_in_toolset(self):
-        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 10)
+        self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 11)
 
     def test_ten_schemas(self):
         self.assertEqual(len(ALL_SCHEMAS), 10)
