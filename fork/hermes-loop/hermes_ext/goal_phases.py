@@ -591,7 +591,12 @@ class PhaseManager:
     # --- Recovery ---
 
     def restart_context(self, goal_id: str, state: PhasedGoalState) -> str:
-        """Generate prose recovery context for after a restart."""
+        """Generate prose continuation context for reconnection.
+
+        This isn't recovery — it's continuation. The context tells the
+        reconnecting session what phase it's on, what it was about to do,
+        what it last observed, and what notes it left for itself.
+        """
         parts = []
         current = state.current_phase
         if current:
@@ -607,7 +612,7 @@ class PhaseManager:
         if state.pivot_count > 0:
             parts.append(f"{state.pivot_count} pivot(s) so far.")
 
-        cycles = self.get_cycles(goal_id, limit=1)
+        cycles = self.get_cycles(goal_id, limit=3)
         if cycles:
             last = cycles[0]
             if last.get("eval_json"):
@@ -618,6 +623,34 @@ class PhaseManager:
                     parts.append(f'Last eval: "{obs[:200]}" (confidence {conf})')
                 except (json.JSONDecodeError, TypeError):
                     pass
+            if last.get("plan_json"):
+                try:
+                    pl = json.loads(last["plan_json"])
+                    action = pl.get("action", "")
+                    reasoning = pl.get("reasoning", "")
+                    if action:
+                        parts.append(f'Last plan: "{action[:200]}"')
+                        if reasoning:
+                            parts.append(f'(because: "{reasoning[:150]}")')
+                except (json.JSONDecodeError, TypeError):
+                    pass
+            # Check if there's a more recent plan in the last few cycles
+            for cyc in cycles[1:]:
+                if cyc.get("plan_json") and not last.get("plan_json"):
+                    try:
+                        pl = json.loads(cyc["plan_json"])
+                        action = pl.get("action", "")
+                        if action:
+                            parts.append(f'Previous plan: "{action[:200]}"')
+                            break
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+
+        # Recent notes — the free-form context left for yourself
+        notes = self.get_insights(goal_id=goal_id, tags=["note"], limit=3)
+        if notes:
+            note_texts = [n["insight"][:100] for n in notes]
+            parts.append(f"Recent notes: {'; '.join(note_texts)}")
 
         insights = self.get_insights(goal_id=goal_id)
         cross = self.get_cross_task_insights(exclude_goal_id=goal_id)
