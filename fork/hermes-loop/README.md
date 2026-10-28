@@ -1,6 +1,6 @@
 # Hermes Loop: Deliberate Execution Engine + Quiet Layer
 
-A fork-ready extension for [Hermes](https://github.com/hermes-ai/hermes) that
+A fork-ready extension for [Hermes](https://github.com/NousResearch/hermes-agent) that
 adds a deliberate execution loop, A2A (agent-to-agent) mailbox, deterministic
 perception (eyes), and per-topic decision records (O-Vortex).
 
@@ -118,11 +118,11 @@ registry API, state_meta persistence, judge prompts):
 |--------|---------|-------|
 | `hermes_ext/schema.py` | `loop_phases` + `loop_cycles` sqlite tables | 2 |
 | `hermes_ext/goal_phases.py` | PhaseManager, PhasedGoalState, CycleRecord | 10 |
-| `hermes_ext/tools.py` | 4 tools: loop_eval, loop_plan, loop_status, loop_pivot | 7 |
+| `hermes_ext/tools.py` | 6 tools: loop_eval, loop_plan, loop_status, loop_pivot, loop_insight, loop_supersede | 7 |
 | `hermes_ext/judge_prompts.py` | Phase-aware judge + 5 continuation templates | 7 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI | — |
 
-**Total tests: 104** (78 prototype + 26 hermes_ext).
+**Total tests: 156** (78 prototype + 26 hermes_ext).
 
 ### Fork integration path
 
