@@ -17,7 +17,7 @@ hermes_ext/          ← the production extension (Hermes fork)
   __main__.py        ← python -m hermes_ext --db loop.db
   skills/deliberate-loop/SKILL.md
 prototype/           ← archived reference implementation
-tests/               ← 341+ tests across 20 files
+tests/               ← 358+ tests across 21 files
 a2a_mailbox/         ← A2A task envelope handling
 eyes/                ← text world engine
 ovortex/             ← O-Vortex decision system
@@ -37,6 +37,7 @@ ovortex/             ← O-Vortex decision system
 | test_registry.py | 17 |
 | test_full_loop.py | 13 |
 | test_auto_recover.py | 13 |
+| test_mcp_decisions.py | 17 |
 | test_mcp_projects.py | 12 |
 | test_ovortex.py | 12 |
 | test_continuation.py | 11 |
@@ -47,7 +48,7 @@ ovortex/             ← O-Vortex decision system
 | test_eyes.py | 8 |
 | test_tool_gaps.py | 7 |
 | test_integration.py | 2 |
-| **Total** | **341+** |
+| **Total** | **358+** |
 
 ## hermes_ext modules
 
@@ -59,7 +60,7 @@ ovortex/             ← O-Vortex decision system
 | `hermes_ext/plan_loader.py` | Load YAML/JSON plan files into PhaseSpec objects with settings | 8 |
 | `hermes_ext/live_session.py` | Entry point: create_session(), resume_session(), LiveSession with shorthands | 15, 16 |
 | `hermes_ext/embeddings.py` | EmbeddingProvider protocol, OnnxMiniLMProvider (CPU/ONNX), FallbackProvider (LIKE fallback), cosine_similarity, BLOB serialization | 17 |
-| `hermes_ext/mcp_server.py` | MCP server: stdio JSON-RPC, 14 tools (11 loop + note + projects), resume from DB | 19, 20, 21 |
+| `hermes_ext/mcp_server.py` | MCP server: stdio JSON-RPC, 15 tools (11 loop + note + projects + decisions), resume from DB, vortex integration | 19, 20, 21, 22 |
 | `hermes_ext/registry.py` | Project registry: map project names to DB paths, vortex URLs, git repos | 21 |
 | `hermes_ext/__main__.py` | Entry point: `python -m hermes_ext --db loop.db` | 19 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI using the loop | 9 |
@@ -78,11 +79,15 @@ python -m hermes_ext --db /path/to/loop.db
 # With a specific goal and ONNX embeddings
 python -m hermes_ext --db /path/to/loop.db --goal my-project --onnx /path/to/model.onnx
 
+# With o-vortex decision system
+python -m hermes_ext --db /path/to/loop.db --vortex-dir /path/to/vortex/
+
 # With project registry for multi-project support
 python -m hermes_ext --db /path/to/loop.db --registry /path/to/registry.json
 ```
 
-The DB is the identity. One file, one individual, continuous history. When a
+The DB is the identity. One file, one individual, continuous history.
+The vortex dir holds the decision system — record, query, get, withdraw decisions. When a
 new session connects to an existing DB, it picks up the current phase, cycle
 count, and all recorded insights and modifications. Not recovery — continuation.
 

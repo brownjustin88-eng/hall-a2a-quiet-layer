@@ -25,6 +25,15 @@ from .goal_phases import PhaseManager, PhasedGoalState, PhaseSpec
 from .tools import make_handlers, ALL_SCHEMAS
 from .registry import Registry, Project
 
+# Vortex decision system
+VORTEX_AVAILABLE = False
+try:
+    from ovortex.decisions import record_decision, query_decisions, get_decision, withdraw_decision
+    from ovortex.schema import init_topic_db, DECISIONS_SCHEMA
+    VORTEX_AVAILABLE = True
+except ImportError:
+    pass
+
 
 LOOP_NOTE_SCHEMA = {
     "name": "loop_note",
@@ -103,11 +112,74 @@ LOOP_PROJECTS_SCHEMA = {
 }
 
 
+
+LOOP_DECISION_SCHEMA = {
+    "name": "loop_decision",
+    "description": (
+        "Record, query, get, or withdraw decisions from the o-vortex conscious "
+        "decision list. Decisions are durable records of what was decided, why, "
+        "with confidence and provenance. Each project can have its own vortex. "
+        "Actions: record, query, get, withdraw."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["record", "query", "get", "withdraw"],
+                "description": "What to do.",
+            },
+            "topic": {
+                "type": "string",
+                "description": "Decision topic (for record/query).",
+            },
+            "seat": {
+                "type": "string",
+                "description": "Who is deciding — the seat name (for record, optional for query filter).",
+            },
+            "what": {
+                "type": "string",
+                "description": "What was decided (for record).",
+            },
+            "why": {
+                "type": "string",
+                "description": "Why this decision was made (for record).",
+            },
+            "confidence": {
+                "type": "number",
+                "description": "Confidence 0.0-1.0 (for record, default 1.0).",
+                "default": 1.0,
+            },
+            "supersedes": {
+                "type": "string",
+                "description": "Decision ID this supersedes (for record).",
+            },
+            "decision_id": {
+                "type": "string",
+                "description": "Decision ID (for get/withdraw).",
+            },
+            "status": {
+                "type": "string",
+                "enum": ["active", "superseded", "withdrawn"],
+                "description": "Filter by status (for query, default 'active').",
+                "default": "active",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "Max results (for query, default 50).",
+                "default": 50,
+            },
+        },
+        "required": ["action"],
+    },
+}
+
 class HermesExtMCPServer:
     """MCP server wrapping the hermes_ext loop tools."""
 
     def __init__(self, db_path: str, goal_id: str = "default",
-                 onnx_path: str = None, registry_path: str = None):
+                 onnx_path: str = None, registry_path: str = None,
+                 vortex_dir: str = None):
         self.db_path = db_path
         self.goal_id = goal_id
         self.conn = init_loop_db(db_path)
@@ -128,6 +200,11 @@ class HermesExtMCPServer:
         self.registry_path = registry_path
         if registry_path:
             self.registry = Registry.load(registry_path)
+
+        self.vortex_conn = None
+        self.vortex_dir = vortex_dir
+        if vortex_dir and VORTEX_AVAILABLE:
+            self._init_vortex(vortex_dir)
 
         self._rpc_handlers = {
             "initialize": self._handle_initialize,
@@ -177,14 +254,33 @@ class HermesExtMCPServer:
         self.pm = PhaseManager(self.conn)
         self.state = self._load_or_create_state()
         self.handlers = make_handlers(self.pm, self._get_goal_state)
+        # Reconnect vortex if project specifies a local vortex dir
+        if project.vortex_url and VORTEX_AVAILABLE:
+            if self.vortex_conn:
+                self.vortex_conn.close()
+            self._init_vortex(project.vortex_url)
+
         context = self.pm.restart_context(self.goal_id, self.state)
         return {
             "switched": True,
             "project": project.name,
             "db_path": project.db_path,
             "goal_id": self.goal_id,
+            "vortex_dir": project.vortex_url or None,
             "restart_context": context,
         }
+
+    def _init_vortex(self, vortex_dir: str):
+        """Open or create the vortex decisions database."""
+        from pathlib import Path
+        vdir = Path(vortex_dir)
+        vdir.mkdir(parents=True, exist_ok=True)
+        import sqlite3
+        db_path = vdir / "decisions.db"
+        self.vortex_conn = sqlite3.connect(str(db_path))
+        self.vortex_conn.execute("PRAGMA journal_mode=WAL")
+        self.vortex_conn.executescript(DECISIONS_SCHEMA)
+        self.vortex_conn.row_factory = sqlite3.Row
 
     def run(self):
         """Read JSON-RPC from stdin, write responses to stdout."""
@@ -230,7 +326,7 @@ class HermesExtMCPServer:
             "protocolVersion": "2024-11-05",
             "serverInfo": {
                 "name": "hermes-loop",
-                "version": "0.3.0",
+                "version": "0.4.0",
             },
             "capabilities": {
                 "tools": {"listChanged": False},
@@ -259,6 +355,12 @@ class HermesExtMCPServer:
                 "description": LOOP_PROJECTS_SCHEMA["description"],
                 "inputSchema": LOOP_PROJECTS_SCHEMA["input_schema"],
             })
+        if self.vortex_conn is not None:
+            tools.append({
+                "name": LOOP_DECISION_SCHEMA["name"],
+                "description": LOOP_DECISION_SCHEMA["description"],
+                "inputSchema": LOOP_DECISION_SCHEMA["input_schema"],
+            })
         return {"tools": tools}
 
     def _handle_tools_call(self, params: dict) -> dict:
@@ -270,6 +372,8 @@ class HermesExtMCPServer:
                 result = self._handle_note(args)
             elif name == "loop_projects":
                 result = self._handle_projects(args)
+            elif name == "loop_decision":
+                result = self._handle_decision(args)
             elif name in self.handlers:
                 result = self.handlers[name](args)
             else:
@@ -396,6 +500,73 @@ class HermesExtMCPServer:
         return {"error": f"Unknown action: {action}"}
 
 
+    def _handle_decision(self, args: dict) -> dict:
+        """O-Vortex decision CRUD."""
+        if self.vortex_conn is None:
+            return {"error": "No vortex connection. Start server with --vortex-dir."}
+
+        action = args.get("action", "")
+
+        if action == "record":
+            topic = args.get("topic", "")
+            seat = args.get("seat", "")
+            what = args.get("what", "")
+            why = args.get("why", "")
+            if not all([topic, seat, what, why]):
+                return {"error": "record requires topic, seat, what, why."}
+            decision_id = record_decision(
+                self.vortex_conn,
+                topic=topic,
+                seat=seat,
+                what=what,
+                why=why,
+                confidence=args.get("confidence", 1.0),
+                supersedes=args.get("supersedes"),
+            )
+            return {
+                "recorded": True,
+                "decision_id": decision_id,
+                "topic": topic,
+                "seat": seat,
+                "what": what,
+            }
+
+        elif action == "query":
+            topic = args.get("topic", "")
+            if not topic:
+                return {"error": "query requires topic."}
+            decisions = query_decisions(
+                self.vortex_conn,
+                topic=topic,
+                seat=args.get("seat"),
+                status=args.get("status", "active"),
+                limit=args.get("limit", 50),
+            )
+            return {
+                "topic": topic,
+                "decisions": decisions,
+                "count": len(decisions),
+            }
+
+        elif action == "get":
+            decision_id = args.get("decision_id", "")
+            if not decision_id:
+                return {"error": "get requires decision_id."}
+            decision = get_decision(self.vortex_conn, decision_id)
+            if not decision:
+                return {"error": f"Decision '{decision_id}' not found."}
+            return decision
+
+        elif action == "withdraw":
+            decision_id = args.get("decision_id", "")
+            if not decision_id:
+                return {"error": "withdraw requires decision_id."}
+            withdrawn = withdraw_decision(self.vortex_conn, decision_id)
+            return {"withdrawn": withdrawn, "decision_id": decision_id}
+
+        return {"error": f"Unknown action: {action}"}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Hermes Loop Engine MCP Server (hermes_ext)",
@@ -416,6 +587,10 @@ def main():
         "--registry", default=None,
         help="Path to project registry JSON file.",
     )
+    parser.add_argument(
+        "--vortex-dir", default=None,
+        help="Path to o-vortex state directory (decisions.db lives here).",
+    )
     args = parser.parse_args()
 
     server = HermesExtMCPServer(
@@ -423,6 +598,7 @@ def main():
         goal_id=args.goal,
         onnx_path=args.onnx,
         registry_path=args.registry,
+        vortex_dir=args.vortex_dir,
     )
     server.run()
 
