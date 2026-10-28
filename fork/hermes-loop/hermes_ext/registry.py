@@ -66,9 +66,9 @@ class Registry:
 
     @classmethod
     def load(cls, path: str) -> "Registry":
-        """Load from JSON file. Creates empty registry if file doesn't exist."""
+        """Load from JSON file. Creates empty registry if file doesn't exist or is empty."""
         projects = {}
-        if os.path.exists(path):
+        if os.path.exists(path) and os.path.getsize(path) > 0:
             with open(path, "r") as f:
                 data = json.load(f)
             for entry in data.get("projects", []):
