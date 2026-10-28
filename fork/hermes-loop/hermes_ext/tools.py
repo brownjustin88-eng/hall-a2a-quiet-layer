@@ -333,6 +333,7 @@ def make_handlers(phase_manager, get_active_goal_state):
             return {"error": "No active goal with phases."}
         phase_idx = state.current_phase_index if state.has_phases else 0
         state.cycle_count += 1
+        now = time.time()
         ai_agrees = args.get("ai_agrees")
         record = CycleRecord(
             goal_id=goal_id,
@@ -352,6 +353,18 @@ def make_handlers(phase_manager, get_active_goal_state):
         current = state.current_phase
         checkin_due = (state.checkin_interval > 0 and
                        state.cycle_count % state.checkin_interval == 0)
+
+        # Wait barrier check
+        wait_advisory = False
+        if state.wait_timeout > 0 and state.last_activity_time > 0:
+            elapsed = now - state.last_activity_time
+            if elapsed >= state.wait_timeout:
+                wait_advisory = True
+
+        # Update activity time (renewal resets on every cycle)
+        if state.wait_renewal or state.last_activity_time == 0.0:
+            state.last_activity_time = now
+
         result = {
             "recorded": True,
             "cycle": state.cycle_count,
@@ -367,6 +380,19 @@ def make_handlers(phase_manager, get_active_goal_state):
                 f"Review progress and decide whether to continue, "
                 f"adjust, or pivot. This is advisory, not a stop."
             )
+        if wait_advisory:
+            elapsed_mins = int((now - state.last_activity_time) // 60)
+            if elapsed_mins == 0:
+                elapsed_mins = int((now - (state.last_activity_time - (now - state.last_activity_time))) // 60)
+            result["wait_advisory"] = True
+            result["wait_note"] = (
+                f"Wait barrier: {state.wait_timeout}s elapsed since "
+                f"{'last cycle' if state.wait_renewal else 'goal start'}. "
+                f"Are you stuck or waiting on something external? "
+                f"This is advisory, not a stop."
+            )
+            if state.wait_renewal:
+                state.last_activity_time = now
         return result
 
     def handle_loop_plan(args, **kw):
@@ -493,6 +519,7 @@ def make_handlers(phase_manager, get_active_goal_state):
         phase_manager.init_phases(goal_id, plan["phases"])
         state.phases = plan["phases"]
         state.current_phase_index = 0
+        state.last_activity_time = time.time()
         settings = plan.get("settings", {})
         if "checkin_interval" in settings:
             state.checkin_interval = settings["checkin_interval"]

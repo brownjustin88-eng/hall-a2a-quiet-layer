@@ -85,6 +85,7 @@ class PhasedGoalState:
     checkin_interval: int = 20
     wait_timeout: int = 1800
     wait_renewal: bool = False
+    last_activity_time: float = 0.0
 
     @property
     def has_phases(self) -> bool:
@@ -114,6 +115,7 @@ class PhasedGoalState:
             "checkin_interval": self.checkin_interval,
             "wait_timeout": self.wait_timeout,
             "wait_renewal": self.wait_renewal,
+            "last_activity_time": self.last_activity_time,
         }
 
     @classmethod
@@ -127,6 +129,7 @@ class PhasedGoalState:
             checkin_interval=d.get("checkin_interval", 20),
             wait_timeout=d.get("wait_timeout", 1800),
             wait_renewal=d.get("wait_renewal", False),
+            last_activity_time=d.get("last_activity_time", 0.0),
         )
 
 
@@ -151,7 +154,8 @@ class PhaseManager:
                  now if i == 0 else None),
             )
         self.conn.commit()
-        return PhasedGoalState(phases=specs, current_phase_index=0)
+        return PhasedGoalState(phases=specs, current_phase_index=0,
+                               last_activity_time=now)
 
     def get_phases(self, goal_id: str) -> list[PhaseState]:
         rows = self.conn.execute(
