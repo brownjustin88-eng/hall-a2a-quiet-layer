@@ -435,12 +435,12 @@ class TestNewToolHandlers(unittest.TestCase):
 
 
 class TestSchemaCompleteness(unittest.TestCase):
-    """Verify all tools are properly wired."""
+    """Verify all 11 tools are properly wired."""
 
-    def test_eleven_tools_in_toolset(self):
+    def test_ten_tools_in_toolset(self):
         self.assertEqual(len(TOOLSET_ENTRY["loop_engine"]["tools"]), 11)
 
-    def test_eleven_schemas(self):
+    def test_ten_schemas(self):
         self.assertEqual(len(ALL_SCHEMAS), 11)
 
     def test_all_schemas_have_names(self):
