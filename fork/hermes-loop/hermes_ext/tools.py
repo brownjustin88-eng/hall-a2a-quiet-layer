@@ -1,4 +1,4 @@
-"""Ten loop_engine tools — Hermes registry compatible.
+"""Eleven loop_engine tools — Hermes registry compatible.
 
 In a real fork: this file goes to tools/loop_engine.py and registers
 via tools/registry.py at import time. The toolset entry goes in toolsets.py.
@@ -16,7 +16,8 @@ TOOLSET_ENTRY = {
         "description": "Deliberate execution loop tools",
         "tools": ["loop_eval", "loop_plan", "loop_status", "loop_pivot",
                   "loop_insight", "loop_supersede", "loop_load_plan",
-                  "loop_add_phase", "loop_skip_phase", "loop_gate_check"],
+                  "loop_add_phase", "loop_skip_phase", "loop_gate_check",
+                  "loop_gate_status"],
     }
 }
 
@@ -312,7 +313,11 @@ LOOP_GATE_CHECK_SCHEMA = {
         "Run the current phase's gate commands and report results. "
         "Gates are deterministic checks (tests, linters, type checkers) "
         "that give you confidence before advancing. You decide whether "
-        "to advance based on the results — gates inform, not block."
+        "to advance based on the results — gates inform, not block. "
+        "Output goes to a file (not pipes) so long-running gates "
+        "never deadlock. If a gate is still running when timeout expires, "
+        "the result includes pid and output_path for use with "
+        "loop_gate_status."
     ),
     "input_schema": {
         "type": "object",
@@ -327,10 +332,37 @@ LOOP_GATE_CHECK_SCHEMA = {
     },
 }
 
+LOOP_GATE_STATUS_SCHEMA = {
+    "name": "loop_gate_status",
+    "description": (
+        "Check whether a previously-started gate process has finished. "
+        "Pass the pid and output_path from a prior loop_gate_check "
+        "still_running result. Returns whether the process is alive, "
+        "its exit code (if finished), and the tail of its output. "
+        "You decide when and whether to call this."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "pid": {
+                "type": "integer",
+                "description": "Process ID from a prior gate_check still_running result.",
+            },
+            "output_path": {
+                "type": "string",
+                "description": "Path to the gate's output file.",
+                "default": "",
+            },
+        },
+        "required": ["pid"],
+    },
+}
+
 ALL_SCHEMAS = [LOOP_EVAL_SCHEMA, LOOP_PLAN_SCHEMA, LOOP_STATUS_SCHEMA,
                LOOP_PIVOT_SCHEMA, LOOP_INSIGHT_SCHEMA, LOOP_SUPERSEDE_SCHEMA,
                LOOP_LOAD_PLAN_SCHEMA, LOOP_ADD_PHASE_SCHEMA,
-               LOOP_SKIP_PHASE_SCHEMA, LOOP_GATE_CHECK_SCHEMA]
+               LOOP_SKIP_PHASE_SCHEMA, LOOP_GATE_CHECK_SCHEMA,
+               LOOP_GATE_STATUS_SCHEMA]
 
 
 def make_handlers(phase_manager, get_active_goal_state):
@@ -642,6 +674,12 @@ def make_handlers(phase_manager, get_active_goal_state):
             "all_passed": all_passed,
         }
 
+    def handle_loop_gate_status(args, **kw):
+        from .goal_phases import PhaseManager as PM
+        pid = args["pid"]
+        output_path = args.get("output_path", "")
+        return PM.check_gate_pid(pid, output_path if output_path else None)
+
     return {
         "loop_eval": handle_loop_eval,
         "loop_plan": handle_loop_plan,
@@ -653,6 +691,7 @@ def make_handlers(phase_manager, get_active_goal_state):
         "loop_add_phase": handle_loop_add_phase,
         "loop_skip_phase": handle_loop_skip_phase,
         "loop_gate_check": handle_loop_gate_check,
+        "loop_gate_status": handle_loop_gate_status,
     }
 
 
