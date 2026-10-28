@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS loop_modifications (
     phase_index  INTEGER,
     kind         TEXT    NOT NULL,
     detail_json  TEXT    NOT NULL DEFAULT '{}',
+    individual   TEXT    NOT NULL DEFAULT '',
+    reason       TEXT    NOT NULL DEFAULT '',
     timestamp    REAL    NOT NULL
 );
 
@@ -83,6 +85,8 @@ LOOP_SCHEMA_MIGRATIONS = [
     "ALTER TABLE loop_insights ADD COLUMN superseded_by INTEGER",
     "ALTER TABLE loop_cycles ADD COLUMN ai_agrees INTEGER",
     "ALTER TABLE loop_insights ADD COLUMN embedding BLOB",
+    "ALTER TABLE loop_modifications ADD COLUMN individual TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE loop_modifications ADD COLUMN reason TEXT NOT NULL DEFAULT ''",
 ]
 
 
