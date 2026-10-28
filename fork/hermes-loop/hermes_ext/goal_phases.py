@@ -354,7 +354,7 @@ class PhaseManager:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
-                params.append(f'"%{tag}%"')
+                params.append('%"' + tag + '"%')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query and not use_vector:
             clauses.append("insight LIKE ?")
@@ -404,7 +404,7 @@ class PhaseManager:
             tag_clauses = []
             for tag in tags:
                 tag_clauses.append("tags LIKE ?")
-                params.append(f'"%{tag}%"')
+                params.append('%"' + tag + '"%')
             clauses.append("(" + " OR ".join(tag_clauses) + ")")
         if query and not use_vector:
             clauses.append("insight LIKE ?")
