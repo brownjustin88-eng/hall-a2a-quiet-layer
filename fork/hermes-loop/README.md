@@ -37,7 +37,7 @@ No hard caps. The AI chooses. The judge advises. Everything is recorded.
 | `ovortex/` | Per-topic decision records with traceability | 12 |
 | `tests/test_sub_plans.py` | Sub-plan nesting and pivot mechanics | 10 |
 | `tests/test_integration.py` | Full pipeline: eyes → A2A → O-Vortex → decision | 2 |
-| **Total** | | **159** |
+| **Total** | | **172** |
 
 ## Quick start
 
@@ -90,10 +90,11 @@ python examples/demo_research_pivot.py
 4. **Advisory judge** — AI can disagree, reasoning saved verbatim
 5. **Fork strategy** — clean commit series on top of upstream Hermes
 6. **Restart recovery** — AI reads own cycle records after restart
+7. **No pagination cap** — `page_size` has no upper bound; caller decides
 
 ## Status
 
-**Prototype complete.** 159 tests passing, all modules working independently
+**Prototype complete.** 172 tests passing, all modules working independently
 and together via integration tests. Next step: integrate into the actual
 Hermes fork by extending GoalManager, adding tables to hermes_state_common.py,
 and registering tools via the Hermes tool registry.
@@ -116,13 +117,14 @@ registry API, state_meta persistence, judge prompts):
 
 | Module | Purpose | Tests |
 |--------|---------|-------|
-| `hermes_ext/schema.py` | `loop_phases` + `loop_cycles` sqlite tables | 2 |
-| `hermes_ext/goal_phases.py` | PhaseManager, PhasedGoalState, CycleRecord | 10 |
-| `hermes_ext/tools.py` | 6 tools: loop_eval, loop_plan, loop_status, loop_pivot, loop_insight, loop_supersede | 7 |
+| `hermes_ext/schema.py` | `loop_phases` + `loop_cycles` + `loop_insights` sqlite tables | 2 |
+| `hermes_ext/goal_phases.py` | PhaseManager, PhasedGoalState, CycleRecord, InsightRecord | 10 |
+| `hermes_ext/tools.py` | 7 tools: loop_eval, loop_plan, loop_status, loop_pivot, loop_insight, loop_supersede, loop_load_plan | 12 |
+| `hermes_ext/plan_loader.py` | Load YAML/JSON plan files into PhaseSpec objects with settings | 8 |
 | `hermes_ext/judge_prompts.py` | Phase-aware judge + 5 continuation templates | 7 |
 | `hermes_ext/skills/deliberate-loop/SKILL.md` | Skill document for the AI | — |
 
-**Total tests: 159** (78 prototype + 81 hermes_ext).
+**Total tests: 172** (78 prototype + 94 hermes_ext).
 
 ### Fork integration path
 
