@@ -10,3 +10,4 @@ pub mod graph_g3;
 pub mod tensor47;
 pub mod rescale;
 pub mod pigment;
+pub mod ternary;
