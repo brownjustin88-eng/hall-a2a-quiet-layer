@@ -199,6 +199,7 @@ pub fn project_to_lane(a: i64, b: i64, c: i64, d: i64, data: &SplitLaneData, lan
 
 /// A 4x4 matrix over F_p (single CRT lane).
 #[derive(Debug, Clone)]
+#[derive(PartialEq)]
 pub struct Mat4Fp {
     pub entries: [[u64; 4]; 4],
     pub p: u64,
