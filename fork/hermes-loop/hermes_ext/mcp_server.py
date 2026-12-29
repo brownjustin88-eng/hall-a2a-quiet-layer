@@ -174,6 +174,34 @@ LOOP_DECISION_SCHEMA = {
     },
 }
 
+
+LOOP_VERIFY_SCHEMA = {
+    "name": "loop_verify",
+    "description": (
+        "Run the sovereign-shtuka verification suite. Tests exact arithmetic "
+        "over Z[phi, sqrt(2)]: ring operations, CRT prime-channel classification, "
+        "Goertzel spectral analysis, graph propagation, Block C trit readout, "
+        "and the full end-to-end pipeline. Returns pass/fail counts and details. "
+        "Actions: run_all (full suite), run_lib (unit tests only), run_integration "
+        "(end-to-end pipeline tests), status (last run results)."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["run_all", "run_lib", "run_integration", "status"],
+                "description": "Which tests to run or query.",
+            },
+            "module": {
+                "type": "string",
+                "description": "Optional: run only tests for this module (e.g. zfractional4, goertzel, prime_spectrum).",
+            },
+        },
+        "required": ["action"],
+    },
+}
+
 class HermesExtMCPServer:
     """MCP server wrapping the hermes_ext loop tools."""
 
@@ -361,6 +389,11 @@ class HermesExtMCPServer:
                 "description": LOOP_DECISION_SCHEMA["description"],
                 "inputSchema": LOOP_DECISION_SCHEMA["input_schema"],
             })
+        tools.append({
+            "name": LOOP_VERIFY_SCHEMA["name"],
+            "description": LOOP_VERIFY_SCHEMA["description"],
+            "inputSchema": LOOP_VERIFY_SCHEMA["input_schema"],
+        })
         return {"tools": tools}
 
     def _handle_tools_call(self, params: dict) -> dict:
@@ -374,6 +407,8 @@ class HermesExtMCPServer:
                 result = self._handle_projects(args)
             elif name == "loop_decision":
                 result = self._handle_decision(args)
+            elif name == "loop_verify":
+                result = self._handle_verify(args)
             elif name in self.handlers:
                 result = self.handlers[name](args)
             else:
@@ -565,6 +600,70 @@ class HermesExtMCPServer:
             return {"withdrawn": withdrawn, "decision_id": decision_id}
 
         return {"error": f"Unknown action: {action}"}
+
+
+    def _handle_verify(self, args: dict) -> dict:
+        import subprocess
+        import os
+
+        action = args.get("action", "run_all")
+        module = args.get("module")
+
+        # Find sovereign-shtuka relative to this server
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        shtuka_dir = os.path.join(os.path.dirname(base), "sovereign-shtuka")
+        if not os.path.isdir(shtuka_dir):
+            return {"error": f"sovereign-shtuka not found at {shtuka_dir}"}
+
+        if action == "status":
+            return self._verify_status.copy() if hasattr(self, "_verify_status") else {
+                "status": "no_runs",
+                "message": "No verification runs yet. Use action=run_all to start.",
+            }
+
+        cmd = ["cargo", "test", "--release"]
+        if action == "run_lib":
+            cmd.append("--lib")
+        elif action == "run_integration":
+            cmd.extend(["--test", "test_pipeline"])
+
+        if module:
+            cmd.extend(["--", module])
+
+        try:
+            result = subprocess.run(
+                cmd, cwd=shtuka_dir, capture_output=True, text=True, timeout=120,
+            )
+            output = result.stdout + result.stderr
+
+            # Parse test results
+            import re
+            passed = failed = 0
+            for m in re.finditer(r"test result: \w+\. (\d+) passed; (\d+) failed", output):
+                passed += int(m.group(1))
+                failed += int(m.group(2))
+
+            status = {
+                "action": action,
+                "module": module,
+                "passed": passed,
+                "failed": failed,
+                "all_green": failed == 0 and passed > 0,
+                "return_code": result.returncode,
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
+            if failed > 0:
+                # Extract failure details
+                failures = re.findall(r"---- (\S+) stdout ----.*?(?=---- |failures:|$)", output, re.DOTALL)
+                status["failures"] = failures[:10]
+
+            self._verify_status = status
+            return status
+
+        except subprocess.TimeoutExpired:
+            return {"error": "Verification timed out after 120s", "action": action}
+        except FileNotFoundError:
+            return {"error": "cargo not found — Rust toolchain required"}
 
 
 def main():
