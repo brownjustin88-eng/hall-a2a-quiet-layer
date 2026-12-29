@@ -375,3 +375,15 @@ mod tests {
         assert_eq!(tr, check, "47*phi^3 = 47 + 94*phi");
     }
 }
+
+impl std::ops::Add for R {
+    type Output = R;
+    fn add(self, rhs: R) -> R {
+        R([
+            &self.0[0] + &rhs.0[0],
+            &self.0[1] + &rhs.0[1],
+            &self.0[2] + &rhs.0[2],
+            &self.0[3] + &rhs.0[3],
+        ])
+    }
+}
