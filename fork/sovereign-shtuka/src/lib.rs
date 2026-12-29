@@ -8,6 +8,7 @@ pub mod block_c;
 pub mod goertzel;
 pub mod graph_g3;
 pub mod canonical_g3;
+pub mod grd_compound;
 pub mod tensor47;
 pub mod rescale;
 pub mod pigment;
