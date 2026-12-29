@@ -11,3 +11,4 @@ pub mod tensor47;
 pub mod rescale;
 pub mod pigment;
 pub mod ternary;
+pub mod pipeline;
