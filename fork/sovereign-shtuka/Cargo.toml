@@ -13,3 +13,7 @@ path = "src/verify_zfractional4.rs"
 [lib]
 name = "sovereign_shtuka"
 path = "src/lib.rs"
+
+[[bin]]
+name = "verify_sovereign"
+path = "src/verify_sovereign.rs"
