@@ -325,14 +325,15 @@ impl GraphGDual586 {
 
     /// Verify DT centroid antipodal symmetry (each centroid has a negated partner)
     pub fn verify_dt_antipodal(&self) -> bool {
-        let centroids: BTreeSet<[R; 3]> = self.poles_88
+        let centroids: Vec<[R; 3]> = self.poles_88
             .values()
             .filter_map(|p| p.zphi_centroid.clone())
             .collect();
         if centroids.len() != DT_MONOPOLES { return false; }
         for c in &centroids {
             let neg = [c[0].neg(), c[1].neg(), c[2].neg()];
-            if !centroids.contains(&neg) { return false; }
+            let found = centroids.iter().any(|other| other[0] == neg[0] && other[1] == neg[1] && other[2] == neg[2]);
+            if !found { return false; }
         }
         true
     }
@@ -380,7 +381,7 @@ impl GraphGDual586 {
         let o11 = R::new(55, 89, 0, 0);
         let mut ok = 0usize;
         for pm in self.poles_88.values() {
-            let p = R::k(pm.prime);
+            let p = R::new(pm.prime, 0, 0, 0);
             let h00 = p.add(&o00);
             let h11 = p.add(&o11);
             let det2 = h00.mul(&h11).sub(&o01.mul(&o01));
