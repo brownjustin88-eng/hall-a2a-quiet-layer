@@ -8,3 +8,4 @@ pub mod block_c;
 pub mod goertzel;
 pub mod graph_g3;
 pub mod tensor47;
+pub mod rescale;
