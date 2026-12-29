@@ -14,3 +14,4 @@ pub mod rescale;
 pub mod pigment;
 pub mod ternary;
 pub mod pipeline;
+pub mod gdual_586;
