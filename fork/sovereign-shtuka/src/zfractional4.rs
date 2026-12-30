@@ -28,6 +28,14 @@ impl R {
     pub fn one() -> Self { Self::new(1, 0, 0, 0) }
     pub fn scale(&self, n: i64) -> Self { let n = Z::from(n); Self([&self.0[0] * &n, &self.0[1] * &n, &self.0[2] * &n, &self.0[3] * &n]) }
 
+    /// Positive-definite Galois-averaged trace quadratic form in Z_>=0
+    /// q(a,b,c,d) = (2a+b)^2 + 5b^2 + 2(2c+d)^2 + 10d^2
+    pub fn trace_form_q(&self) -> Z {
+        let [a, b, c, d] = &self.0;
+        let u = a * 2 + b;
+        let v = c * 2 + d;
+        &u * &u + b * b * 5 + &v * &v * 2 + d * d * 10
+    }
     pub fn is_zero(&self) -> bool {
         self.0.iter().all(|c| *c == Z::from(0))
     }
