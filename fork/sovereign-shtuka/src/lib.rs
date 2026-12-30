@@ -15,3 +15,4 @@ pub mod pigment;
 pub mod ternary;
 pub mod pipeline;
 pub mod gdual_586;
+pub mod transport;
