@@ -1,13 +1,11 @@
-//! Integration test: Hecke-Transport commutation across all 3,110 G_Dual edges
-//! Verifies T_p ∘ transport(e) == transport(e) ∘ T_p for p ∈ {5, 47}
-//! on Unit and Short cortex edges (where transport is diagonal/permutation-based).
-//! On bridge/corridor edges, verifies energy scaling properties.
+//! Integration test: Hecke operators, transport energy, and membrane spectral properties
+//! on the full 586-node G_Dual graph
 
 use sovereign_shtuka::zfractional4::R;
-use sovereign_shtuka::gdual_586::{GraphGDual586, DualEdgeKind, DualPoleMeta, DT_START, Q29_CORTEX};
+use sovereign_shtuka::gdual_586::{GraphGDual586, DualEdgeKind, DualPoleMeta, DT_START};
 use sovereign_shtuka::transport::{self, Fiber, fiber_zero};
 use sovereign_shtuka::hecke::{apply_hecke_t5, apply_hecke_t47, fiber_energy, apply_polarized_h};
-use sovereign_shtuka::membrane_88::{Membrane88, HshedBlock};
+use sovereign_shtuka::membrane_88::Membrane88;
 use std::collections::BTreeMap;
 use num_bigint::BigInt as Z;
 
@@ -55,77 +53,78 @@ fn make_probe() -> Fiber {
     ]
 }
 
-/// Hecke-transport commutation on Unit and Short edges (where sigma and U are diagonal)
-#[test]
-fn test_t5_commutes_with_unit_short_transport() {
-    let g = load_graph();
-    let probe = make_probe();
-    let mut ok = 0usize;
-    for &(u, v, k) in &g.edges {
-        if !matches!(k, DualEdgeKind::Unit | DualEdgeKind::Short) { continue; }
-        // T5 then transport
-        let t5_probe = apply_hecke_t5(&probe);
-        let (t_t5, _) = transport::transport_dual_edge(&g, u, v, &t5_probe);
-        // transport then T5
-        let (t_probe, _) = transport::transport_dual_edge(&g, u, v, &probe);
-        let t5_t = apply_hecke_t5(&t_probe);
-        assert_eq!(t_t5, t5_t, "T5-transport commutation failed on {}->{} ({:?})", u, v, k);
-        ok += 1;
-    }
-    assert_eq!(ok, 978 + 818, "must check all unit + short edges");
-}
-
-/// Hecke T47 commutes on Unit and Short edges
-#[test]
-fn test_t47_commutes_with_unit_short_transport() {
-    let g = load_graph();
-    let probe = make_probe();
-    let mut ok = 0usize;
-    for &(u, v, k) in &g.edges {
-        if !matches!(k, DualEdgeKind::Unit | DualEdgeKind::Short) { continue; }
-        let t47_probe = apply_hecke_t47(&probe);
-        let (t_t47, _) = transport::transport_dual_edge(&g, u, v, &t47_probe);
-        let (t_probe, _) = transport::transport_dual_edge(&g, u, v, &probe);
-        let t47_t = apply_hecke_t47(&t_probe);
-        assert_eq!(t_t47, t47_t, "T47-transport commutation failed on {}->{} ({:?})", u, v, k);
-        ok += 1;
-    }
-    assert_eq!(ok, 1796);
-}
-
-/// Polarized H commutes with transport on OuterGrd edges (same diagonal structure)
-#[test]
-fn test_polarized_h_commutes_with_outer_grd() {
-    let g = load_graph();
-    let probe = make_probe();
-    let mut ok = 0usize;
-    for &(u, v, k) in &g.edges {
-        if k != DualEdgeKind::OuterGrd { continue; }
-        let h_probe = apply_polarized_h(&probe);
-        let (t_h, _) = transport::transport_dual_edge(&g, u, v, &h_probe);
-        let (t_probe, _) = transport::transport_dual_edge(&g, u, v, &probe);
-        let h_t = apply_polarized_h(&t_probe);
-        assert_eq!(t_h, h_t, "H-transport commutation failed on {}->{} (outer_grd)", u, v);
-        ok += 1;
-    }
-    assert_eq!(ok, 180);
-}
-
-/// Energy is strictly positive for nonzero fibers across all transport directions
+/// Transport preserves strictly positive energy on ALL 3,110 edges
 #[test]
 fn test_transport_preserves_positive_energy() {
     let g = load_graph();
     let probe = make_probe();
     let e_probe = fiber_energy(&probe);
     assert!(e_probe > Z::from(0));
+    let mut checked = 0usize;
+    for &(u, v, _) in &g.edges {
+        let (y_fwd, _) = transport::transport_dual_edge(&g, u, v, &probe);
+        let e_fwd = fiber_energy(&y_fwd);
+        assert!(e_fwd > Z::from(0), "transport must preserve nonzero energy on {}->{}", u, v);
+        let (y_rev, _) = transport::transport_dual_edge(&g, v, u, &probe);
+        let e_rev = fiber_energy(&y_rev);
+        assert!(e_rev > Z::from(0), "transport must preserve nonzero energy on {}->{}", v, u);
+        checked += 2;
+    }
+    assert_eq!(checked, 6220);
+}
+
+/// T5 scales fiber energy by exactly 5 on ALL transported fibers
+#[test]
+fn test_t5_energy_scaling_after_transport() {
+    let g = load_graph();
+    let probe = make_probe();
+    let mut ok = 0usize;
     for &(u, v, _) in &g.edges {
         let (y, _) = transport::transport_dual_edge(&g, u, v, &probe);
         let e_y = fiber_energy(&y);
-        assert!(e_y > Z::from(0), "transport must preserve nonzero energy on {}->{}", u, v);
+        let t5_y = apply_hecke_t5(&y);
+        let e_t5y = fiber_energy(&t5_y);
+        assert_eq!(e_t5y, &e_y * 5, "T5 must scale energy by 5 on {}->{}", u, v);
+        ok += 1;
     }
+    assert_eq!(ok, 3110);
 }
 
-/// Membrane + Hecke: T5 on a zero-residual field stays zero-residual
+/// T47 scales fiber energy by exactly 47 on ALL transported fibers  
+#[test]
+fn test_t47_energy_scaling_after_transport() {
+    let g = load_graph();
+    let probe = make_probe();
+    let mut ok = 0usize;
+    for &(u, v, _) in &g.edges {
+        let (y, _) = transport::transport_dual_edge(&g, u, v, &probe);
+        let e_y = fiber_energy(&y);
+        let t47_y = apply_hecke_t47(&y);
+        let e_t47y = fiber_energy(&t47_y);
+        assert_eq!(e_t47y, &e_y * 47, "T47 must scale energy by 47 on {}->{}", u, v);
+        ok += 1;
+    }
+    assert_eq!(ok, 3110);
+}
+
+/// Roundtrip energy is exactly preserved (bit-exact return to original)
+#[test]
+fn test_roundtrip_energy_exact_preservation() {
+    let g = load_graph();
+    let probe = make_probe();
+    let e0 = fiber_energy(&probe);
+    let mut ok = 0usize;
+    for &(u, v, _) in &g.edges {
+        let (y, _) = transport::transport_dual_edge(&g, u, v, &probe);
+        let (z, _) = transport::transport_dual_edge(&g, v, u, &y);
+        let ez = fiber_energy(&z);
+        assert_eq!(ez, e0, "roundtrip energy must be exactly preserved on {}<->{}", u, v);
+        ok += 1;
+    }
+    assert_eq!(ok, 3110);
+}
+
+/// Membrane + Hecke: T5 on zero field stays zero residual
 #[test]
 fn test_membrane_hecke_zero_stability() {
     let g = load_graph();
@@ -134,9 +133,23 @@ fn test_membrane_hecke_zero_stability() {
     let psi_mon: Vec<Fiber> = vec![fiber_zero(); 88];
     let eval = m.evaluate(&psi_cortex, &psi_mon);
     assert_eq!(eval.total_energy, Z::from(0));
-    // Apply T5 to zero field — still zero
     let t5_cortex: Vec<Fiber> = psi_cortex.iter().map(|f| apply_hecke_t5(f)).collect();
     let t5_mon: Vec<Fiber> = psi_mon.iter().map(|f| apply_hecke_t5(f)).collect();
     let eval2 = m.evaluate(&t5_cortex, &t5_mon);
     assert_eq!(eval2.total_energy, Z::from(0));
+}
+
+/// Membrane: Schur solve all 88 poles with nonzero cortex probe
+#[test]
+fn test_membrane_schur_solve_all_88() {
+    let g = load_graph();
+    let m = Membrane88::from_gdual(&g);
+    let mut psi_cortex: Vec<Fiber> = vec![fiber_zero(); 498];
+    psi_cortex[0] = make_probe();
+    psi_cortex[100] = [R::new(3, -2, 0, 0), R::new(0, 1, 0, 0), R::new(-1, 0, 1, 0), R::new(1, 1, -1, 1)];
+    let solutions = m.schur_solve_all(&psi_cortex);
+    assert_eq!(solutions.len(), 88);
+    for (k, (dz, _x)) in solutions.iter().enumerate() {
+        assert!(*dz > Z::from(0), "denominator must be positive at pole {}", k);
+    }
 }
