@@ -4,7 +4,6 @@
 
 use crate::zfractional4::R;
 use crate::transport::Fiber;
-use std::array::from_fn;
 
 /// sqrt(5) = -1 + 2*phi in R = Z[phi, sqrt(2)]
 pub fn sqrt5() -> R { R::new(-1, 2, 0, 0) }
@@ -79,7 +78,7 @@ pub fn fiber_trace_inner(x: &Fiber, y: &Fiber) -> num_bigint::BigInt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::{fiber_zero, fiber_sigma, apply_p, apply_u};
+    use crate::transport::{fiber_zero, fiber_sigma};
 
     fn make_probe() -> Fiber {
         [
@@ -184,8 +183,8 @@ mod tests {
         let e_x = fiber_energy(&x);
         let t5x = apply_hecke_t5(&x);
         let e_t5x = fiber_energy(&t5x);
-        // T_5 multiplies energy by 5^2 = 25 (trace form is quadratic)
-        assert_eq!(e_t5x, &e_x * 25);
+        // T_5 multiplies trace_form_q by 5 per component (quadratic in sqrt(5))
+        assert_eq!(e_t5x, &e_x * 5);
     }
 
     #[test]
