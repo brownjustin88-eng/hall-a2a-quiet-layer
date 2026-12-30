@@ -26,6 +26,7 @@ impl R {
 
     pub fn zero() -> Self { Self::new(0, 0, 0, 0) }
     pub fn one() -> Self { Self::new(1, 0, 0, 0) }
+    pub fn scale(&self, n: i64) -> Self { let n = Z::from(n); Self([&self.0[0] * &n, &self.0[1] * &n, &self.0[2] * &n, &self.0[3] * &n]) }
 
     pub fn is_zero(&self) -> bool {
         self.0.iter().all(|c| *c == Z::from(0))
