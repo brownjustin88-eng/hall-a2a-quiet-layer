@@ -114,8 +114,8 @@ fn test_canonical_vs_tsv_edge_kinds() {
     let tsv_counts = tsv_g.edge_counts_by_kind();
     let can_counts = can_g.edge_counts_by_kind();
     for (kind, tsv_n) in &tsv_counts {
-        let can_n = can_counts.get(kind.as_str()).unwrap_or(&0);
-        assert_eq!(tsv_n, can_n, "edge kind {} mismatch: TSV={} canonical={}", kind, tsv_n, can_n);
+        let can_n = can_counts.get(kind).unwrap_or(&0);
+        assert_eq!(tsv_n, can_n, "edge kind {:?} mismatch: TSV={} canonical={}", kind, tsv_n, can_n);
     }
 }
 
