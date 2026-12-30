@@ -48,19 +48,19 @@ pub fn apply_l_fwd(x: &Fiber, sgn: i64) -> Fiber {
     let a = R::new(13, 21, 0, 0);
     let b = R::new(34, -21, 0, 0);
     let q = R::new(0, 0, -1, 1); // (phi-1)*sqrt(2)
-    let dx0 = a.mul(&x[2]).add(&q.mul(&x[3])).scale(sgn);
-    let dx1 = q.mul(&x[2]).add(&b.mul(&x[3])).scale(sgn);
+    let dx0 = a.mul(&x[2]).add(&q.mul(&x[3])).mul(&R::new(sgn, 0, 0, 0));
+    let dx1 = q.mul(&x[2]).add(&b.mul(&x[3])).mul(&R::new(sgn, 0, 0, 0));
     [x[0].add(&dx0), x[1].add(&dx1), x[2].clone(), x[3].clone()]
 }
 
 /// Exact symplectic transvection T(v) = I_4 + sgn * v * (v^T J)
 /// J = [[0, I_2], [-I_2, 0]]
 pub fn apply_dehn(x: &Fiber, v: [i64; 4], sgn: i64) -> Fiber {
-    let dot = x[0].scale(-v[2])
-        .add(&x[1].scale(-v[3]))
-        .add(&x[2].scale(v[0]))
-        .add(&x[3].scale(v[1]));
-    from_fn(|i| x[i].add(&dot.scale(sgn * v[i])))
+    let dot = x[0].mul(&R::new(-v[2], 0, 0, 0))
+        .add(&x[1].mul(&R::new(-v[3], 0, 0, 0)))
+        .add(&x[2].mul(&R::new(v[0], 0, 0, 0)))
+        .add(&x[3].mul(&R::new(v[1], 0, 0, 0)));
+    from_fn(|i| x[i].add(&dot.mul(&R::new(sgn * v[i], 0, 0, 0))))
 }
 
 /// Transport a fiber across one edge of the G_Dual
