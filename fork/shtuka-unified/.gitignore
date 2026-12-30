@@ -1,0 +1,7 @@
+/target/
+*.orl6
+*.orl6.tmp
+*.sht5
+*.sht5.tmp
+*.db
+__pycache__/

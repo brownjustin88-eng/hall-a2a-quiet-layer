@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sys
 import argparse
+from dataclasses import asdict
 from pathlib import Path
 from .manager import LoopManager
 from .tools import TOOL_SCHEMAS
@@ -220,7 +221,7 @@ class MCPServer:
                 args["plan_id"], args["reason"], args.get("new_approach"),
             )
         elif name == "loop_create_plan":
-            return self.mgr.create_plan(args["goal"], args["phases"]).__dict__
+            return asdict(self.mgr.create_plan(args["goal"], args["phases"]))
         elif name == "loop_record_verdict":
             return self.mgr.record_verdict(
                 args["plan_id"], args["verdict"], args["reasoning"],
