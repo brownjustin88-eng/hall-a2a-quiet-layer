@@ -103,6 +103,11 @@ impl R {
 
     /// Klein-4 adjugate: adjGal(x) = sigma_s2(x) * sigma_phi(x * sigma_s2(x))
     /// Such that x * adjGal(x) = normQ(x) * 1_R.
+    /// Exact rational inverse: returns (adj, denom) with self * adj = denom (in Z)
+    pub fn exact_rational_inv(&self) -> (Self, Z) {
+        (self.adj_gal(), self.norm_q())
+    }
+
     pub fn adj_gal(&self) -> Self {
         let x_s2 = self.sigma_s2();
         let in_zphi = self.mul(&x_s2);
