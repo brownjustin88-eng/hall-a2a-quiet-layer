@@ -2,3 +2,4 @@
 *.pem
 id_rsa*
 **/secrets/
+/fork/sovereign-shtuka/target/

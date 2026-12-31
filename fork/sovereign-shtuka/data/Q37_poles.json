@@ -1,0 +1,548 @@
+[
+  {
+    "source_line": 6226,
+    "k": 0,
+    "pos_3d": [
+      2,
+      0,
+      0
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      1,
+      0,
+      1,
+      0
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_0)} L_{A\\to B} \\sigma$",
+    "id": 378,
+    "quota": 14
+  },
+  {
+    "source_line": 6227,
+    "k": 1,
+    "pos_3d": [
+      -2,
+      0,
+      0
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      -1,
+      0,
+      -1,
+      0
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_1)} L_{A\\to B} \\sigma$",
+    "id": 379,
+    "quota": 14
+  },
+  {
+    "source_line": 6228,
+    "k": 2,
+    "pos_3d": [
+      0,
+      2,
+      0
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_2)} L_{A\\to B} \\sigma$",
+    "id": 380,
+    "quota": 12
+  },
+  {
+    "source_line": 6229,
+    "k": 3,
+    "pos_3d": [
+      0,
+      -2,
+      0
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      0,
+      -1,
+      0,
+      -1
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_3)} L_{A\\to B} \\sigma$",
+    "id": 381,
+    "quota": 12
+  },
+  {
+    "source_line": 6230,
+    "k": 4,
+    "pos_3d": [
+      1,
+      1,
+      1
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      1,
+      1,
+      0,
+      0
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_4)} L_{A\\to B} \\sigma$",
+    "id": 382,
+    "quota": 11
+  },
+  {
+    "source_line": 6232,
+    "k": 6,
+    "pos_3d": [
+      1,
+      1,
+      -1
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_6)} L_{A\\to B} \\sigma$",
+    "id": 383,
+    "quota": 11
+  },
+  {
+    "source_line": 6234,
+    "k": 8,
+    "pos_3d": [
+      1,
+      -1,
+      1
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_+ \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^+$",
+    "winding": [
+      1,
+      -1,
+      0,
+      0
+    ],
+    "shift": 14,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_8)} L_{A\\to B} \\sigma$",
+    "id": 384,
+    "quota": 11
+  },
+  {
+    "source_line": 6237,
+    "k": 11,
+    "pos_3d": [
+      1,
+      -1,
+      -1
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_+ \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^+$",
+    "winding": [
+      0,
+      0,
+      -1,
+      1
+    ],
+    "shift": 28,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{11})} L_{A\\to B} \\sigma$",
+    "id": 385,
+    "quota": 11
+  },
+  {
+    "source_line": 6236,
+    "k": 10,
+    "pos_3d": [
+      -1,
+      1,
+      1
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_+ \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^+$",
+    "winding": [
+      0,
+      0,
+      1,
+      -1
+    ],
+    "shift": 14,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{10})} L_{A\\to B} \\sigma$",
+    "id": 386,
+    "quota": 11
+  },
+  {
+    "source_line": 6235,
+    "k": 9,
+    "pos_3d": [
+      -1,
+      1,
+      -1
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_+ \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^+$",
+    "winding": [
+      -1,
+      1,
+      0,
+      0
+    ],
+    "shift": 28,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_9)} L_{A\\to B} \\sigma$",
+    "id": 387,
+    "quota": 11
+  },
+  {
+    "source_line": 6233,
+    "k": 7,
+    "pos_3d": [
+      -1,
+      -1,
+      1
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      0,
+      0,
+      -1,
+      -1
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_7)} L_{A\\to B} \\sigma$",
+    "id": 388,
+    "quota": 11
+  },
+  {
+    "source_line": 6231,
+    "k": 5,
+    "pos_3d": [
+      -1,
+      -1,
+      -1
+    ],
+    "p": 2,
+    "branch": "$p=2$: $\\mathbb{F}_4[\\epsilon]/(\\epsilon^2)$",
+    "winding": [
+      -1,
+      -1,
+      0,
+      0
+    ],
+    "shift": 21,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_5)} L_{A\\to B} \\sigma$",
+    "id": 389,
+    "quota": 11
+  },
+  {
+    "source_line": 6246,
+    "k": 20,
+    "pos_3d": [
+      0,
+      1,
+      1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv -3 \\pmod 7$ ($\\mathbb{F}_{49}^{-}$\u2060)",
+    "winding": [
+      1,
+      0,
+      1,
+      1
+    ],
+    "shift": 18,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{20})} L_{A\\to B} \\sigma$",
+    "id": 390,
+    "quota": 10
+  },
+  {
+    "source_line": 6248,
+    "k": 22,
+    "pos_3d": [
+      0,
+      1,
+      -1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv -3 \\pmod 7$ ($\\mathbb{F}_{49}^{-}$\u2060)",
+    "winding": [
+      0,
+      1,
+      1,
+      1
+    ],
+    "shift": 6,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{22})} L_{A\\to B} \\sigma$",
+    "id": 391,
+    "quota": 10
+  },
+  {
+    "source_line": 6249,
+    "k": 23,
+    "pos_3d": [
+      0,
+      -1,
+      1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv -3 \\pmod 7$ ($\\mathbb{F}_{49}^{-}$\u2060)",
+    "winding": [
+      0,
+      -1,
+      -1,
+      -1
+    ],
+    "shift": 36,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{23})} L_{A\\to B} \\sigma$",
+    "id": 392,
+    "quota": 10
+  },
+  {
+    "source_line": 6247,
+    "k": 21,
+    "pos_3d": [
+      0,
+      -1,
+      -1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv -3 \\pmod 7$ ($\\mathbb{F}_{49}^{-}$\u2060)",
+    "winding": [
+      -1,
+      0,
+      -1,
+      -1
+    ],
+    "shift": 24,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{21})} L_{A\\to B} \\sigma$",
+    "id": 393,
+    "quota": 10
+  },
+  {
+    "source_line": 6242,
+    "k": 16,
+    "pos_3d": [
+      1,
+      0,
+      1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv +3 \\pmod 7$ ($\\mathbb{F}_{49}^{+}$\u2060)",
+    "winding": [
+      1,
+      1,
+      1,
+      0
+    ],
+    "shift": 6,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{16})} L_{A\\to B} \\sigma$",
+    "id": 394,
+    "quota": 10
+  },
+  {
+    "source_line": 6244,
+    "k": 18,
+    "pos_3d": [
+      1,
+      0,
+      -1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv +3 \\pmod 7$ ($\\mathbb{F}_{49}^{+}$\u2060)",
+    "winding": [
+      1,
+      1,
+      0,
+      1
+    ],
+    "shift": 12,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{18})} L_{A\\to B} \\sigma$",
+    "id": 395,
+    "quota": 10
+  },
+  {
+    "source_line": 6245,
+    "k": 19,
+    "pos_3d": [
+      -1,
+      0,
+      1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv +3 \\pmod 7$ ($\\mathbb{F}_{49}^{+}$\u2060)",
+    "winding": [
+      -1,
+      -1,
+      0,
+      -1
+    ],
+    "shift": 30,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{19})} L_{A\\to B} \\sigma$",
+    "id": 396,
+    "quota": 10
+  },
+  {
+    "source_line": 6243,
+    "k": 17,
+    "pos_3d": [
+      -1,
+      0,
+      -1
+    ],
+    "p": 7,
+    "branch": "$p=7$: $\\sqrt{2} \\equiv +3 \\pmod 7$ ($\\mathbb{F}_{49}^{+}$\u2060)",
+    "winding": [
+      -1,
+      -1,
+      -1,
+      0
+    ],
+    "shift": 36,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{17})} L_{A\\to B} \\sigma$",
+    "id": 397,
+    "quota": 10
+  },
+  {
+    "source_line": 6238,
+    "k": 12,
+    "pos_3d": [
+      1,
+      1,
+      0
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_- \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^-$",
+    "winding": [
+      1,
+      0,
+      0,
+      1
+    ],
+    "shift": 14,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{12})} L_{A\\to B} \\sigma$",
+    "id": 398,
+    "quota": 10
+  },
+  {
+    "source_line": 6240,
+    "k": 14,
+    "pos_3d": [
+      1,
+      -1,
+      0
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_- \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^-$",
+    "winding": [
+      0,
+      1,
+      1,
+      0
+    ],
+    "shift": 14,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{14})} L_{A\\to B} \\sigma$",
+    "id": 399,
+    "quota": 10
+  },
+  {
+    "source_line": 6241,
+    "k": 15,
+    "pos_3d": [
+      -1,
+      1,
+      0
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_- \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^-$",
+    "winding": [
+      0,
+      -1,
+      -1,
+      0
+    ],
+    "shift": 28,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{15})} L_{A\\to B} \\sigma$",
+    "id": 400,
+    "quota": 10
+  },
+  {
+    "source_line": 6239,
+    "k": 13,
+    "pos_3d": [
+      -1,
+      -1,
+      0
+    ],
+    "p": 3,
+    "branch": "$p=3$: $e_- \\mathcal{R}/3\\mathcal{R} \\cong \\mathbb{F}_9^-$",
+    "winding": [
+      -1,
+      0,
+      0,
+      -1
+    ],
+    "shift": 28,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{13})} L_{A\\to B} \\sigma$",
+    "id": 401,
+    "quota": 10
+  },
+  {
+    "source_line": 6250,
+    "k": 24,
+    "pos_3d": [
+      0,
+      0,
+      2
+    ],
+    "p": 47,
+    "branch": "$p=47$: $\\sqrt{2} \\equiv +7 \\pmod{47}$ ($\\mathbb{F}_{47^{2}}^{+}$\u2060)",
+    "winding": [
+      1,
+      -1,
+      1,
+      0
+    ],
+    "shift": 1,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{24})} L_{A\\to B} \\sigma$",
+    "id": 402,
+    "quota": 11
+  },
+  {
+    "source_line": 6251,
+    "k": 25,
+    "pos_3d": [
+      0,
+      0,
+      -2
+    ],
+    "p": 47,
+    "branch": "$p=47$: $\\sqrt{2} \\equiv -7 \\pmod{47}$ ($\\mathbb{F}_{47^{2}}^{-}$\u2060)",
+    "winding": [
+      -1,
+      1,
+      -1,
+      0
+    ],
+    "shift": 41,
+    "transport": "$T_{\\mathrm{Dehn}}^{(v_{25})} L_{A\\to B} \\sigma$",
+    "id": 403,
+    "quota": 11
+  }
+]

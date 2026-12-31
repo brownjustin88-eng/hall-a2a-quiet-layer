@@ -1,0 +1,23 @@
+[package]
+name = "sovereign-shtuka-contrib"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+num-bigint = "0.4"
+
+[[bin]]
+name = "verify_zfractional4"
+path = "src/verify_zfractional4.rs"
+
+[lib]
+name = "sovereign_shtuka"
+path = "src/lib.rs"
+
+[[bin]]
+name = "verify_sovereign"
+path = "src/verify_sovereign.rs"
+
+[[bin]]
+name = "sovereign_engine"
+path = "src/sovereign_engine.rs"
