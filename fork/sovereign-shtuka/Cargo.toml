@@ -17,3 +17,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "verify_sovereign"
 path = "src/verify_sovereign.rs"
+
+[[bin]]
+name = "sovereign_engine"
+path = "src/sovereign_engine.rs"
