@@ -21,3 +21,4 @@ pub mod grd_parser;
 pub mod membrane_88;
 pub mod comm_bus;
 pub mod comm_bridge;
+pub mod engine_bus;

@@ -20,6 +20,7 @@ use sovereign_shtuka::grd_parser::{parse_grd_json, verify_zphi_purity, verify_ce
 use sovereign_shtuka::membrane_88::Membrane88;
 use std::env;
 use std::io::{self, BufRead, Write};
+use sovereign_shtuka::engine_bus::EngineBus;
 use std::path::Path;
 use std::time::Instant;
 
@@ -399,7 +400,8 @@ fn run_serve_stdio() {
     let g = load_graph_with_poles();
     let probe = make_probe();
     let m = Membrane88::from_gdual(&g);
-    eprintln!("sovereign-engine serve-stdio ready ({} nodes, {} edges)", g.node_count(), g.edge_count());
+    let mut bus = EngineBus::new();
+    eprintln!("sovereign-engine serve-stdio ready ({} nodes, {} edges, {} seats)", g.node_count(), g.edge_count(), bus.bus.seat_count());
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -411,11 +413,12 @@ fn run_serve_stdio() {
 
         let parts: Vec<&str> = line.splitn(2, ' ').collect();
         let cmd = parts[0].to_uppercase();
+        let args = if parts.len() > 1 { parts[1] } else { "" };
 
         let response = match cmd.as_str() {
             "STATUS" => format!(
-                "{{\"engine\":\"sovereign-engine\",\"version\":\"1.0.0\",\"nodes\":{},\"edges\":{},\"monopoles\":{},\"zero_float\":true}}",
-                GDUAL_TOTAL, TOTAL_EDGES, TOTAL_MONOPOLES
+                "{{\"engine\":\"sovereign-engine\",\"version\":\"1.1.0\",\"nodes\":{},\"edges\":{},\"monopoles\":{},\"seats\":{},\"zero_float\":true}}",
+                GDUAL_TOTAL, TOTAL_EDGES, TOTAL_MONOPOLES, bus.bus.seat_count()
             ),
             "ROUNDTRIP" => {
                 let rt = verify_all_roundtrips(&g, &probe);
@@ -434,6 +437,7 @@ fn run_serve_stdio() {
                 let five_x: Fiber = std::array::from_fn(|i| probe[i].scale(5));
                 format!("{{\"t5_squared_eq_5i\":{},\"t5_energy\":\"{}\"}}", t5t5x == five_x, fiber_energy(&t5x))
             },
+            "BUS" | "SEATS" | "PENDING" | "SEND" | "STATE" => bus.handle_command(&cmd, args),
             "QUIT" => {
                 let _ = writeln!(stdout, "{{\"bye\":true}}");
                 break;
