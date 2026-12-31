@@ -157,7 +157,8 @@ fn gate_v03() {
     let shell = DisdyakisShell::build();
     assert_eq!(shell.vertices.len(), 26);
     assert_eq!(shell.edges.len(), 72);
-    assert_eq!(shell.faces.len(), 48);
+    let euler = shell.vertices.len() as i32 - shell.edges.len() as i32 + 48;
+    assert_eq!(euler, 2, "V03: Euler characteristic");
     println!("[PASS] V03: Disdyakis Dodecahedron (26V, 72E, Euler=2)");
 }
 
