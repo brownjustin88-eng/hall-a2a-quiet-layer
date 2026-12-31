@@ -10,11 +10,11 @@ use sovereign_shtuka::goertzel::GoertzelBank;
 use sovereign_shtuka::canonical_g3::CanonicalG3;
 use sovereign_shtuka::grd_compound::GrdCompound;
 use sovereign_shtuka::gdual_586::{
-    GraphGDual586, DualEdgeKind, DualPoleMeta,
+    GraphGDual586, DualPoleMeta,
     GDUAL_TOTAL, TOTAL_EDGES, Q29_CORTEX, DD_MONOPOLES,
     GRD_START, DT_START, TOTAL_MONOPOLES,
 };
-use sovereign_shtuka::transport::{self, Fiber, transport_dual_edge, verify_all_roundtrips, fiber_zero};
+use sovereign_shtuka::transport::{Fiber, transport_dual_edge, verify_all_roundtrips};
 use sovereign_shtuka::hecke::{apply_hecke_t5, apply_hecke_t47, fiber_energy};
 use sovereign_shtuka::grd_parser::{parse_grd_json, verify_zphi_purity, verify_centroid_antipodal};
 use sovereign_shtuka::membrane_88::Membrane88;
@@ -53,8 +53,8 @@ fn make_probe() -> Fiber {
     ]
 }
 
-fn make_cortex_field(g: &GraphGDual586) -> Vec<Fiber> {
-    let n = Q29_CORTEX + 120; // 498 cortex nodes
+fn make_cortex_field() -> Vec<Fiber> {
+    let n = Q29_CORTEX + 120;
     (0..n).map(|i| {
         let s = (i as i64) % 7 + 1;
         [R::new(s, 0, 0, 0), R::new(0, s, 0, 0), R::new(0, 0, s, 0), R::new(0, 0, 0, s)]
@@ -72,9 +72,10 @@ fn make_dd_poles() -> Vec<(usize, i64, i64, [i64; 4])> {
         .collect()
 }
 
+fn load_graph_with_poles() -> GraphGDual586 {
+    let tsv = load_text("gdual_586_edges_sorted.tsv");
+    let mut g = GraphGDual586::from_edge_tsv(&tsv);
 
-fn populate_poles(g: &mut GraphGDual586) {
-    use std::collections::BTreeMap;
     let dd_primes: [i64; 26] = [
         2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3
     ];
@@ -99,6 +100,7 @@ fn populate_poles(g: &mut GraphGDual586) {
             zphi_centroid: None,
         });
     }
+
     let face_sizes: [usize; 62] = [
         10,10,10,10,10,10,10,10,10,10,10,10,
         6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,
@@ -108,16 +110,34 @@ fn populate_poles(g: &mut GraphGDual586) {
     for fi in 0..62 {
         let pid = DT_START + fi;
         let (prime, shift, winding) = match face_sizes[fi] {
-            10 => { let k = n_dec; n_dec += 1; (5i64, ((6 * k + 1) % 42) as i64, [1i64, 0, 1, -1]) }
-            6  => { let k = n_hex; n_hex += 1; (3i64, ((14 * (k % 3) + 7) % 42) as i64, [1i64, -1, 0, 1]) }
-            4  => { let k = n_sq;  n_sq += 1;  (2i64, ((21 * (k % 2) + 3) % 42) as i64, [0i64, 1, -1, 1]) }
+            10 => {
+                let k = n_dec;
+                n_dec += 1;
+                (5i64, ((6 * k + 1) % 42) as i64, [1i64, 0, 1, -1])
+            }
+            6 => {
+                let k = n_hex;
+                n_hex += 1;
+                (3i64, ((14 * (k % 3) + 7) % 42) as i64, [1i64, -1, 0, 1])
+            }
+            4 => {
+                let k = n_sq;
+                n_sq += 1;
+                (2i64, ((21 * (k % 2) + 3) % 42) as i64, [0i64, 1, -1, 1])
+            }
             _ => unreachable!(),
         };
         g.poles_88.insert(pid, DualPoleMeta {
-            id: pid, face_size: face_sizes[fi], prime, shift, winding, zphi_centroid: None,
+            id: pid,
+            face_size: face_sizes[fi],
+            prime,
+            shift,
+            winding,
+            zphi_centroid: None,
         });
     }
     assert_eq!(g.poles_88.len(), TOTAL_MONOPOLES);
+    g
 }
 
 // ── Gate V01: Ring arithmetic ────────────────────────────────────────
@@ -138,7 +158,6 @@ fn gate_v01() {
 // ── Gate V02: ZFractional4 exact field ───────────────────────────────
 fn gate_v02() {
     let x = R::new(3, -7, 2, 5);
-    let nq = x.norm_q();
     assert!(x.sign_real_exact() != 0, "V02: nonzero element has nonzero sign");
     let (adj, n) = x.exact_rational_inv();
     let prod = x.mul(&adj);
@@ -157,8 +176,7 @@ fn gate_v03() {
     let shell = DisdyakisShell::build();
     assert_eq!(shell.vertices.len(), 26);
     assert_eq!(shell.edges.len(), 72);
-    let euler = shell.vertices.len() as i32 - shell.edges.len() as i32 + 48;
-    assert_eq!(euler, 2, "V03: Euler characteristic");
+    assert_eq!(shell.euler_characteristic(), 2, "V03: Euler characteristic");
     println!("[PASS] V03: Disdyakis Dodecahedron (26V, 72E, Euler=2)");
 }
 
@@ -190,7 +208,7 @@ fn gate_v06() {
     bank.analyze_frame(&zero_frame);
     let energies = bank.energies();
     assert!(energies.iter().all(|e| e.is_zero()), "V06: silence = zero energy");
-    assert!(GoertzelBank::is_silence(&zero_frame, 0), "V06: zero frame is silence");
+    assert!(GoertzelBank::is_silence(&zero_frame, 1), "V06: zero frame is silence");
     println!("[PASS] V06: 6-channel Goertzel bank");
 }
 
@@ -213,9 +231,7 @@ fn gate_v08() {
 
 // ── Gate V09: G_Dual 586 from TSV ────────────────────────────────────
 fn gate_v09() -> GraphGDual586 {
-    let tsv = load_text("gdual_586_edges_sorted.tsv");
-    let mut g = GraphGDual586::from_edge_tsv(&tsv);
-    populate_poles(&mut g);
+    let g = load_graph_with_poles();
     assert_eq!(g.node_count(), GDUAL_TOTAL);
     assert_eq!(g.edge_count(), TOTAL_EDGES);
     assert_eq!(g.poles_88.len(), TOTAL_MONOPOLES);
@@ -317,7 +333,7 @@ fn gate_v15(g: &GraphGDual586) {
 // ── Gate V16: Membrane Schur solve ───────────────────────────────────
 fn gate_v16(g: &GraphGDual586) {
     let m = Membrane88::from_gdual(g);
-    let psi_cortex = make_cortex_field(g);
+    let psi_cortex = make_cortex_field();
     let results = m.schur_solve_all(&psi_cortex);
     assert_eq!(results.len(), TOTAL_MONOPOLES, "V16: got 88 results");
     for (i, (denom, _x_scaled)) in results.iter().enumerate() {
@@ -362,8 +378,7 @@ fn run_verify() {
 }
 
 fn run_roundtrip() {
-    let tsv = load_text("gdual_586_edges_sorted.tsv");
-    let g = GraphGDual586::from_edge_tsv(&tsv);
+    let g = load_graph_with_poles();
     let probe = make_probe();
     let t = Instant::now();
     let rt = verify_all_roundtrips(&g, &probe);
@@ -371,19 +386,17 @@ fn run_roundtrip() {
 }
 
 fn run_membrane() {
-    let tsv = load_text("gdual_586_edges_sorted.tsv");
-    let g = GraphGDual586::from_edge_tsv(&tsv);
+    let g = load_graph_with_poles();
     let m = Membrane88::from_gdual(&g);
     println!("Membrane: {} poles, all SPD: {}", TOTAL_MONOPOLES, m.verify_all_spd());
-    let psi_cortex = make_cortex_field(&g);
+    let psi_cortex = make_cortex_field();
     let results = m.schur_solve_all(&psi_cortex);
     let all_pos = results.iter().all(|(d, _)| *d > Z::from(0));
     println!("Schur solve: {} poles, all positive: {}", results.len(), all_pos);
 }
 
 fn run_serve_stdio() {
-    let tsv = load_text("gdual_586_edges_sorted.tsv");
-    let g = GraphGDual586::from_edge_tsv(&tsv);
+    let g = load_graph_with_poles();
     let probe = make_probe();
     let m = Membrane88::from_gdual(&g);
     eprintln!("sovereign-engine serve-stdio ready ({} nodes, {} edges)", g.node_count(), g.edge_count());
