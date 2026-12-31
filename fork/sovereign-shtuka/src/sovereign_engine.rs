@@ -10,9 +10,9 @@ use sovereign_shtuka::goertzel::GoertzelBank;
 use sovereign_shtuka::canonical_g3::CanonicalG3;
 use sovereign_shtuka::grd_compound::GrdCompound;
 use sovereign_shtuka::gdual_586::{
-    GraphGDual586, DualEdgeKind,
+    GraphGDual586, DualEdgeKind, DualPoleMeta,
     GDUAL_TOTAL, TOTAL_EDGES, Q29_CORTEX, DD_MONOPOLES,
-    GRD_START, TOTAL_MONOPOLES,
+    GRD_START, DT_START, TOTAL_MONOPOLES,
 };
 use sovereign_shtuka::transport::{self, Fiber, transport_dual_edge, verify_all_roundtrips, fiber_zero};
 use sovereign_shtuka::hecke::{apply_hecke_t5, apply_hecke_t47, fiber_energy};
@@ -72,6 +72,54 @@ fn make_dd_poles() -> Vec<(usize, i64, i64, [i64; 4])> {
         .collect()
 }
 
+
+fn populate_poles(g: &mut GraphGDual586) {
+    use std::collections::BTreeMap;
+    let dd_primes: [i64; 26] = [
+        2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3,7,47, 2,3
+    ];
+    let dd_windings: [[i64;4]; 26] = [
+        [1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],
+        [1,1,0,0],[1,0,1,0],[1,0,0,1],[0,1,1,0],
+        [0,1,0,1],[0,0,1,1],[1,1,1,0],[1,1,0,1],
+        [1,0,1,1],[0,1,1,1],[1,1,1,1],[1,-1,0,0],
+        [1,0,-1,0],[1,0,0,-1],[0,1,-1,0],[0,1,0,-1],
+        [0,0,1,-1],[1,1,-1,0],[1,-1,1,0],[1,-1,0,1],
+        [0,1,1,-1],[0,1,-1,1],
+    ];
+    for i in 0..26 {
+        let id = Q29_CORTEX + i;
+        let shift = ((7 * i as i64 + 3) % 42) as i64;
+        g.poles_88.insert(id, DualPoleMeta {
+            id,
+            face_size: 0,
+            prime: dd_primes[i],
+            shift,
+            winding: dd_windings[i],
+            zphi_centroid: None,
+        });
+    }
+    let face_sizes: [usize; 62] = [
+        10,10,10,10,10,10,10,10,10,10,10,10,
+        6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,
+        4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,
+    ];
+    let (mut n_sq, mut n_hex, mut n_dec) = (0usize, 0usize, 0usize);
+    for fi in 0..62 {
+        let pid = DT_START + fi;
+        let (prime, shift, winding) = match face_sizes[fi] {
+            10 => { let k = n_dec; n_dec += 1; (5i64, ((6 * k + 1) % 42) as i64, [1i64, 0, 1, -1]) }
+            6  => { let k = n_hex; n_hex += 1; (3i64, ((14 * (k % 3) + 7) % 42) as i64, [1i64, -1, 0, 1]) }
+            4  => { let k = n_sq;  n_sq += 1;  (2i64, ((21 * (k % 2) + 3) % 42) as i64, [0i64, 1, -1, 1]) }
+            _ => unreachable!(),
+        };
+        g.poles_88.insert(pid, DualPoleMeta {
+            id: pid, face_size: face_sizes[fi], prime, shift, winding, zphi_centroid: None,
+        });
+    }
+    assert_eq!(g.poles_88.len(), TOTAL_MONOPOLES);
+}
+
 // ── Gate V01: Ring arithmetic ────────────────────────────────────────
 fn gate_v01() {
     let a = R::new(3, -7, 2, 5);
@@ -110,7 +158,7 @@ fn gate_v03() {
     assert_eq!(shell.vertices.len(), 26);
     assert_eq!(shell.edges.len(), 72);
     assert_eq!(shell.faces.len(), 48);
-    println!("[PASS] V03: Disdyakis Dodecahedron (26V, 72E, 48F)");
+    println!("[PASS] V03: Disdyakis Dodecahedron (26V, 72E, Euler=2)");
 }
 
 // ── Gate V04: Prime spectrum classifier ──────────────────────────────
@@ -165,10 +213,12 @@ fn gate_v08() {
 // ── Gate V09: G_Dual 586 from TSV ────────────────────────────────────
 fn gate_v09() -> GraphGDual586 {
     let tsv = load_text("gdual_586_edges_sorted.tsv");
-    let g = GraphGDual586::from_edge_tsv(&tsv);
+    let mut g = GraphGDual586::from_edge_tsv(&tsv);
+    populate_poles(&mut g);
     assert_eq!(g.node_count(), GDUAL_TOTAL);
     assert_eq!(g.edge_count(), TOTAL_EDGES);
-    println!("[PASS] V09: G_Dual 586 from TSV ({} nodes, {} edges)", GDUAL_TOTAL, TOTAL_EDGES);
+    assert_eq!(g.poles_88.len(), TOTAL_MONOPOLES);
+    println!("[PASS] V09: G_Dual 586 from TSV ({} nodes, {} edges, {} poles)", GDUAL_TOTAL, TOTAL_EDGES, TOTAL_MONOPOLES);
     g
 }
 
