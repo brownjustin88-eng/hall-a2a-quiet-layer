@@ -17,7 +17,7 @@ fn now_epoch() -> u64 {
 
 fn make_id() -> String {
     let t = now_epoch();
-    let r: u32 = ((t * 6364136223846793005 + 1442695040888963407) & 0xFFFF_FFFF) as u32;
+    let r: u32 = (t.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) & 0xFFFF_FFFF) as u32;
     format!("msg-{}-{:08x}", t, r)
 }
 
