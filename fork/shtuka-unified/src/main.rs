@@ -13,6 +13,10 @@ use shtuka_unified::model_state::{
     OrderedTransitionKey, SovereignModelState, NO_SIGHT_TAG,
 };
 use shtuka_unified::orla_resident::{OrlaResident, GrowthTier};
+use shtuka_unified::poly_geom_v07::{
+    verify_cyclic_rotations_and_j48, ztau_coprocessor, GreatIcoBypassLane, MonopoleGoldenShunt26,
+    PolarDualDT62,
+};
 use shtuka_unified::pp_membrane::verify_pp_vs_can_membrane_flow;
 use shtuka_unified::prime_spectrum::{
     classify_prime, hecke_mat4, legendre_odd, splitting_statistics, verify_adaptive_crt_power,
@@ -40,6 +44,12 @@ fn default_paths() -> (String, String, String) {
 }
 
 fn default_wav(name: &str) -> std::path::PathBuf {
+    if let Ok(root) = env::var("LOGOS_WAV_ROOT") {
+        let p = Path::new(&root).join("phonics_wav").join(name);
+        if p.exists() { return p; }
+        let p2 = Path::new(&root).join("human_fsdd_wav").join(name);
+        if p2.exists() { return p2; }
+    }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("data/wav").join(name)
 }
 
@@ -57,7 +67,7 @@ fn parse_sight_arg(s: &str) -> Result<[i32; 4], String> {
 fn run_verify_suite() {
     let (g3_path, q37_path, grd_path) = default_paths();
     println!("========================================================================");
-    println!("SHTUKA-UNIFIED v0.6.0 — FULL ZERO-FLOAT VERIFICATION SUITE (U01..U15)");
+    println!("SHTUKA-UNIFIED v0.7.0 — FULL ZERO-FLOAT VERIFICATION SUITE (U01..U17)");
     println!("========================================================================");
 
     // U01: Single Canonical Ring R + ZFractional4 exact field K = Q(phi, sqrt(2))
@@ -172,10 +182,12 @@ fn run_verify_suite() {
 
     // U09: Roadmap #6 — REAL 16-bit & 24-bit Recorded WAV Audio Ingestion -> G_Dual -> 352x352 Block C -> Stage 5!
     let mut model = SovereignModelState::load(&g3_path, &q37_path, &grd_path).expect("load model state");
-    let wav_a = default_wav("f2_moon.wav");
-    let wav_b = default_wav("0_george_0.wav");
-    let sum_a = model.ingest_wav_file(&wav_a, None).expect("ingest f2_moon.wav");
-    let sum_b = model.ingest_wav_file(&wav_b, Some([120, 40, 10, 5])).expect("ingest 0_george_0.wav");
+    let wav_a_p = default_wav("f2_moon.wav");
+    let wav_b_p = default_wav("0_george_0.wav");
+    let wav_a = wav_a_p.as_path();
+    let wav_b = wav_b_p.as_path();
+    let sum_a = model.ingest_wav_file(wav_a, None).expect("ingest f2_moon.wav");
+    let sum_b = model.ingest_wav_file(wav_b, Some([120, 40, 10, 5])).expect("ingest 0_george_0.wav");
     assert!(sum_a.active_frames > 10 && sum_a.total_block_c_solves == sum_a.active_frames);
     assert!(sum_b.active_frames > 5 && sum_b.total_block_c_solves == sum_b.active_frames);
     println!(
@@ -371,8 +383,10 @@ fn run_verify_suite() {
 
     // U14: Q5.4 Cross-Modal Grounding + Swapped-Position Negative Control on REAL 24-bit WAV Audio!
     let mut orla_cm = OrlaResident::new_blank_slate(&g3_path, &q37_path).expect("boot blank-slate Orla CM");
-    let wav_moon = default_wav("f2_moon.wav");
-    let wav_cat = default_wav("f2_cat.wav");
+    let wav_moon_p = default_wav("f2_moon.wav");
+    let wav_cat_p = default_wav("f2_cat.wav");
+    let wav_moon = wav_moon_p.as_path();
+    let wav_cat = wav_cat_p.as_path();
     let sight_moon = [320, 610, 45, 120];
     let sight_cat = [40, 20, 15, 780];
     let moon_tag = shtuka_unified::model_state::encode_goethe_sight(Some(sight_moon));
@@ -380,9 +394,9 @@ fn run_verify_suite() {
     let mut last_moon_mask = 0u64;
     // 3 distinct utterances each (cross-utterance 3/3 lock!)
     for _ in 0..3 {
-        let (_, _, _, u_m) = orla_cm.observe_wav_utterance(&wav_moon, Some(sight_moon)).expect("moon utt");
+        let (_, _, _, u_m) = orla_cm.observe_wav_utterance(wav_moon, Some(sight_moon)).expect("moon utt");
         last_moon_mask = u_m.expect("moon utt record").summary_trit_mask_52;
-        orla_cm.observe_wav_utterance(&wav_cat, Some(sight_cat)).expect("cat utt");
+        orla_cm.observe_wav_utterance(wav_cat, Some(sight_cat)).expect("cat utt");
     }
     // Verify Level-2 whole-utterance cross-modal grounding BEFORE 4th take:
     //   (moon_mask52, sight_moon) is established (3/3), while swapped (moon_mask52, sight_cat) is strictly absent (0)!
@@ -393,10 +407,10 @@ fn run_verify_suite() {
 
     // 4th take MATCHED vs SWAPPED-POSITION CONTROL (landmark predict-before-reveal):
     let clashes_before_match = orla_cm.lifetime_clash_count;
-    let (_, pred_match, ok_match, _) = orla_cm.observe_wav_utterance(&wav_moon, Some(sight_moon)).expect("moon matched");
+    let (_, pred_match, ok_match, _) = orla_cm.observe_wav_utterance(wav_moon, Some(sight_moon)).expect("moon matched");
     let clashes_during_match = orla_cm.lifetime_clash_count - clashes_before_match;
     let clashes_before_swap = orla_cm.lifetime_clash_count;
-    let (_, pred_swap, ok_swap, _) = orla_cm.observe_wav_utterance(&wav_moon, Some(sight_cat)).expect("moon swapped");
+    let (_, pred_swap, ok_swap, _) = orla_cm.observe_wav_utterance(wav_moon, Some(sight_cat)).expect("moon swapped");
     let clashes_during_swap = orla_cm.lifetime_clash_count - clashes_before_swap;
     assert!(
         pred_match >= 4 && ok_match == pred_match,
@@ -412,18 +426,101 @@ fn run_verify_suite() {
         ok_match, pred_match, clashes_during_match, ok_swap, pred_swap, clashes_during_swap
     );
 
-    // U15: Atomic ORL6 Checkpoint Save + SHA-256 Receipt + Q8 UnitRescaler telemetry!
-    let orl_ckpt = std::env::temp_dir().join("orla_v06_u15_test.orl6");
+    // U15: Atomic ORL6 Checkpoint Save + Backward-Compatible Reload + SHA-256 Receipt!
+    let orl_ckpt = std::env::temp_dir().join("orla_v07_u15_test.orl6");
     let orl_sha = orla_cm.save_orl6(&orl_ckpt).expect("save ORL6");
     assert_eq!(orl_sha.len(), 64);
+    let mut orla_v6_reload = OrlaResident::new_blank_slate(&g3_path, &q37_path).expect("boot reload");
+    let orl_reload_sha = orla_v6_reload.load_orl(&orl_ckpt).expect("backward-compat load ORL6");
+    assert_eq!(orl_sha, orl_reload_sha);
+    assert_eq!(orla_v6_reload.lessons.len(), orla_cm.lessons.len());
     let _ = std::fs::remove_file(&orl_ckpt);
     println!(
-        "[PASS] U15: Atomic ORL6 blank-slate observe-only checkpoint (sha256={}.., {} utts, {} lessons, Port-0 rescaled={}b)",
+        "[PASS] U15: Atomic ORL6 checkpoint save + backward-compatible reload (sha256={}.., {} utts, {} lessons, Port-0 rescaled={}b)",
         &orl_sha[..16], orla_cm.completed_utterances.len(), orla_cm.lessons.len(), r_u4.port0_rescaled_bits
     );
 
+    // U16: Phase 1 — Live Runtime Multi-Scale Mesh Unfolding (404 -> 432 -> 1,316 -> 404) inside OrlaResident + ORL7 Cold Survival!
+    let mut orla_ms = OrlaResident::new_blank_slate(&g3_path, &q37_path).expect("boot Orla multi-scale");
+    let mut ms_seq = 1u64;
+    // Seed active cortex state on base 404
+    let r404 = orla_ms.step_frame(ms_seq, &f0, 16, None); ms_seq += 1;
+    assert_eq!((r404.active_node_count, r404.unfolded_block_c_verified), (404, 26));
+    assert_eq!(orla_ms.verify_current_mesh_isometry(), 404);
+
+    // Promote live -> Tier-2 LocalUnfold432 on canonical deg-11 pole 402 (index 24): 404 + 6 + 22 = 432!
+    let n_t2 = orla_ms.promote_to_local_unfold(24);
+    assert_eq!(n_t2, 432, "Tier-2 unfold of deg-11 pole 402 must yield exact 432 nodes!");
+    assert_eq!(orla_ms.verify_current_mesh_isometry(), 404);
+    let r432 = orla_ms.step_frame(ms_seq, &f2, 16, None); ms_seq += 1;
+    assert_eq!(r432.growth_tier, GrowthTier::LocalUnfold432);
+    assert_eq!(r432.active_node_count, 432);
+    assert_eq!(r432.tick1_nonzero_poles, 0, "Tier-2 Tick-1 must keep poles at 0!");
+    assert_eq!(r432.unfolded_block_c_verified, 32, "25 base poles + 7 unfolded pole-402 sectors = 32!");
+
+    // Promote live -> Tier-3 FullInflation1316 (full 1,316-node / 9,182-edge G(4) + 728x728 Block C!)
+    let n_t3 = orla_ms.promote_to_full_g4();
+    assert_eq!(n_t3, 1316);
+    assert_eq!(orla_ms.verify_current_mesh_isometry(), 404);
+    let r1316 = orla_ms.step_frame(ms_seq, &f4, 16, None); ms_seq += 1;
+    assert_eq!(r1316.growth_tier, GrowthTier::FullInflation1316);
+    assert_eq!(r1316.active_node_count, 1316);
+    assert_eq!(r1316.tick1_nonzero_poles, 0, "G(4) Tick-1 must keep all 182 poles at 0!");
+    assert_eq!(r1316.unfolded_block_c_verified, 182, "G(4) 728x728 Block C must verify 182/182 zero residual!");
+    assert!(r1316.tick2_nonzero_poles > 0 && r1316.total_pole_energy > Z::from(0));
+
+    // Atomic ORL7 save -> cold reload at live Tier-3 1,316 scale -> deterministic continuation + tamper guard!
+    let orl7_path = std::env::temp_dir().join("orla_v07_u16_test.orl7");
+    let orl7_sha_saved = orla_ms.save_orl7(&orl7_path).expect("save ORL7");
+    let mut orla_ms_cold = OrlaResident::new_blank_slate(&g3_path, &q37_path).expect("boot cold ORL7");
+    let orl7_sha_loaded = orla_ms_cold.load_orl(&orl7_path).expect("load ORL7");
+    assert_eq!(orl7_sha_saved, orl7_sha_loaded);
+    assert_eq!(orla_ms_cold.growth_tier, GrowthTier::FullInflation1316);
+    assert_eq!(orla_ms_cold.active_node_count, 1316);
+    assert_eq!(orla_ms_cold.verify_current_mesh_isometry(), 404);
+    let r1316_live = orla_ms.step_frame(ms_seq, &f0, 16, None);
+    let r1316_cold = orla_ms_cold.step_frame(ms_seq, &f0, 16, None);
+    assert_eq!(r1316_live.trit_mask_52, r1316_cold.trit_mask_52);
+    assert_eq!(r1316_live.total_pole_energy, r1316_cold.total_pole_energy);
+
+    // Tamper check on ORL7
+    let mut bad_orl7 = std::fs::read(&orl7_path).unwrap();
+    bad_orl7[12] ^= 0xAA;
+    std::fs::write(&orl7_path, &bad_orl7).unwrap();
+    assert!(orla_ms_cold.load_orl(&orl7_path).is_err(), "tampered ORL7 must be rejected!");
+    let _ = std::fs::remove_file(&orl7_path);
+
+    // Deflate live 1,316 -> base 404 cleanly via pi_* and verify exact continuation!
+    let n_def = orla_ms.deflate_to_base_404();
+    assert_eq!(n_def, 404);
+    assert_eq!(orla_ms.verify_current_mesh_isometry(), 404);
+    println!(
+        "[PASS] U16: Live Runtime Unfolding 404->432(32 blkC)->1,316(182/182 728x728 blkC)->404 | pi_* o pi^* = id (404/404) | cold ORL7 parity sha256={}..",
+        &orl7_sha_saved[..16]
+    );
+
+    // U17: Phase 2 — Verified Pure-Z[phi] Geometry & Segregated Z[tau] Coprocessor!
+    let (rot_ok, j48_ok) = verify_cyclic_rotations_and_j48();
+    assert_eq!((rot_ok, j48_ok), (4, 48));
+    let dt62 = PolarDualDT62::build_exact_lcm66();
+    let (dt_faces, dt_inc, dt_int) = dt62.verify_against_canonical_grd(&gd.grd_coords);
+    assert_eq!((dt_faces, dt_inc, dt_int), (62, 360, 62 * 120 - 360));
+    let edges_before_bypass = gd.edges.len();
+    let bypass = GreatIcoBypassLane::build_from_gdual(&gd, true);
+    let brep = bypass.verify_diameter_compression(&gd);
+    assert_eq!(gd.edges.len(), edges_before_bypass, "G_Dual canonical edges must stay untouched!");
+    let shunt26 = MonopoleGoldenShunt26::from_polar42_dd();
+    let shunt_steps = shunt26.verify_contraction(12);
+    assert_eq!(shunt_steps, 12);
+    let ztau_checked = ztau_coprocessor::verify_ztau_coprocessor();
+    assert_eq!(ztau_checked, 1331);
+    println!(
+        "[PASS] U17: Pure-Z[phi] & Z[tau] Upgrades: 2R_1..4 + J_48(48/48) | DT62 lcm=66 polar-dual 62/62 (360 exact C=330+330phi hits, 7,080 strict) | GreatIco 30-chord bypass diam 15->4 (avg {}/{}) | L_mono P_mono 12-step exact contraction | Z[tau] isolated kernel 1,331/1,331!",
+        brep.bypass_avg_num, brep.bypass_avg_den
+    );
+
     println!("========================================================================");
-    println!("SHTUKA-UNIFIED v0.6.0: ALL 15/15 UNIFIED ZERO-FLOAT GATES PASSED!");
+    println!("SHTUKA-UNIFIED v0.7.0: ALL 17/17 UNIFIED ZERO-FLOAT GATES PASSED!");
     println!("  digest={}..", &hex32(&gd.grd_digest)[..16]);
     println!("========================================================================");
 }

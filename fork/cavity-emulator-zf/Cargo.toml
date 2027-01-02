@@ -1,0 +1,17 @@
+[package]
+name = "cavity-emulator-zf"
+version = "0.7.0"
+edition = "2021"
+description = "Tier-1 Zero-Float Coupled-Cavity & Pneumatic Ternary Physics Emulator (1711 Part 8A Falsification Testbed, Gate U18)"
+
+[lib]
+name = "cavity_emulator_zf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cavity_emulator_zf"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+overflow-checks = true

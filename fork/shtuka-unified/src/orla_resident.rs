@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Orla v0.6.0 Unified Zero-Float Resident Engine — Implementing ALL Locked Workshop Rules (Q1–Q9)!
 //!
-//! Strictly enforces every locked workshop decision (`Q1–Q9`) from the multi-seat design review:
+//! Strictly enforces every locked architectural decision from `/home/justin/Desktop/ALL_TEAM_QUESTIONS_FOR_JUSTIN.md`:
 //!   - **Q1 (Graph & Membrane):** Canonical `Q29` (`2,150` typed edges) symplectic core + parallel unweighted
 //!     `PURE_PHI` (`PP`, `3,592` edges, `0` isolates) conductance & normalized membrane-margin telemetry (`margin/HORIZON`).
 //!   - **Q2 (Drive & Schedule):** Port-0 injection ONLY; Tick-1 cortex-only sweep (`Unit`+`Short`, `Psi_mon=0`);
@@ -31,6 +31,10 @@ use crate::model_state::{encode_goethe_sight, NO_SIGHT_TAG};
 use crate::pp_membrane::{build_exact_can_and_pp, ExactQcGraph};
 use crate::rescale::{auto_rescale_rank3, exact_max_bits};
 use crate::ring::{fiber_add, fiber_energy_q, fiber_zero, hex32, sha256, Fiber, R};
+use crate::runtime_unfold::{
+    lift_cortex3, lift_pole7, project_cortex3, project_pole7, Tier2LocalUnfold, Tier3FullG4,
+    G4_TOTAL,
+};
 use crate::sensory::{analyze_integer_stream, FRAME_LEN};
 use crate::zfractional4::ZFractional4;
 use num_bigint::BigInt as Z;
@@ -108,6 +112,8 @@ pub struct OrlaTickReceipt {
     pub last_encounter_clash: u32,  // Q6.1 instantaneous clash flag (clears on E_shed == 0)
     pub lifetime_clash_count: u64,  // Q6.1 monotonic lifetime clash counter
     pub growth_tier: GrowthTier,    // Q6.2 3-tier priority controller
+    pub active_node_count: usize,   // v0.7.0 live mesh scale: 404 | 432 | 1316
+    pub unfolded_block_c_verified: usize, // 26 (base), 26+6*k (Tier-2), or 182 (Tier-3 G(4))
     pub clock_total_ticks: u64,
     pub clock_tick_336: u16,
 }
@@ -188,6 +194,11 @@ pub struct OrlaResident {
     pub consecutive_high_density_frames: u32,
     pub growth_tier: GrowthTier,
 
+    // v0.7.0 Live Multi-Scale Runtime Unfolding (`404 -> 432 -> 1,316`)
+    pub tier2_unfold: Tier2LocalUnfold,
+    pub tier3_g4: Option<Tier3FullG4>,
+    pub active_node_count: usize,
+
     // Metrics
     pub total_predictions: u64,
     pub correct_predictions: u64,
@@ -239,6 +250,9 @@ impl OrlaResident {
             consecutive_lag6_clash_utterances: 0,
             consecutive_high_density_frames: 0,
             growth_tier: GrowthTier::Stable404,
+            tier2_unfold: Tier2LocalUnfold::new(),
+            tier3_g4: None,
+            active_node_count: 404,
             total_predictions: 0,
             correct_predictions: 0,
             total_commits: 0,
@@ -250,6 +264,94 @@ impl OrlaResident {
     pub fn detach_module_into_ref(&mut self, boundary_proj: &[i64; 26]) {
         for k in 0..26 {
             self.psi_mon_ref[k][0] = self.psi_mon_ref[k][0].add(&R::k(boundary_proj[k]));
+        }
+        if !self.tier2_unfold.is_empty() {
+            self.tier2_unfold.sync_lift_from_base(&self.cortex_state, &self.psi_mon_ref);
+        }
+        if let Some(ref mut g4) = self.tier3_g4 {
+            for k in 0..26 {
+                for s in 0..7 {
+                    g4.psi_mon_ref_g4[7 * k + s] = self.psi_mon_ref[k].clone();
+                }
+            }
+        }
+    }
+
+    /// v0.7.0 Phase 1: Promote live runtime to Tier-2 Local Unfolding (`404 -> 432` for canonical deg-11 pole `402`, `pole_k = 24`).
+    /// Preserves exact zero-division `pi_* o pi^* = id` across all 404 base sites!
+    pub fn promote_to_local_unfold(&mut self, pole_k: usize) -> usize {
+        if self.tier3_g4.is_some() {
+            return self.active_node_count;
+        }
+        let n = self
+            .tier2_unfold
+            .unfold_pole(&self.g3, pole_k, &self.cortex_state, &self.psi_mon_ref);
+        let iso = self
+            .tier2_unfold
+            .verify_isometry_404(&self.cortex_state, &self.psi_mon_ref);
+        assert_eq!(iso, 404);
+        self.growth_tier = GrowthTier::LocalUnfold432;
+        self.active_node_count = n;
+        n
+    }
+
+    /// v0.7.0 Phase 1: Promote live runtime to Tier-3 Full `G(4)` (`404 -> 1,316` nodes, `9,182` edges, `728x728` Block C).
+    /// First projects any active Tier-2 local state cleanly back to 404, then lifts to 1,316 via `pi^*` and verifies `pi_* o pi^* = id`!
+    pub fn promote_to_full_g4(&mut self) -> usize {
+        if self.tier3_g4.is_some() {
+            self.growth_tier = GrowthTier::FullInflation1316;
+            self.active_node_count = G4_TOTAL;
+            return G4_TOTAL;
+        }
+        if !self.tier2_unfold.is_empty() {
+            self.tier2_unfold
+                .deflate_into_base(&mut self.cortex_state, &mut self.psi_mon_ref);
+        }
+        let g4 = Tier3FullG4::build_and_lift(&self.g3, &self.cortex_state, &self.psi_mon_ref);
+        let (proj_c, proj_m) = g4.project_to_404();
+        assert_eq!(proj_c, self.cortex_state, "G(4) lift->project cortex pi_* o pi^* != id!");
+        assert_eq!(proj_m, self.psi_mon_ref, "G(4) lift->project pole pi_* o pi^* != id!");
+        self.tier3_g4 = Some(g4);
+        self.growth_tier = GrowthTier::FullInflation1316;
+        self.active_node_count = G4_TOTAL;
+        G4_TOTAL
+    }
+
+    /// v0.7.0 Phase 1: Deflate live Tier-2 (`432`) or Tier-3 (`1,316`) runtime cleanly back to base `G(3)` (`404`)
+    /// using exact zero-division alternating pushforward `pi_*`, preserving all Stage 5 memory & clock!
+    pub fn deflate_to_base_404(&mut self) -> usize {
+        if let Some(g4) = self.tier3_g4.take() {
+            let (c378, m26) = g4.project_to_404();
+            self.cortex_state = c378;
+            self.psi_mon_ref = m26;
+        }
+        if !self.tier2_unfold.is_empty() {
+            self.tier2_unfold
+                .deflate_into_base(&mut self.cortex_state, &mut self.psi_mon_ref);
+        }
+        self.growth_tier = if self.active_lag > 2 {
+            GrowthTier::LagExpanded(self.active_lag)
+        } else {
+            GrowthTier::Stable404
+        };
+        self.active_node_count = 404;
+        404
+    }
+
+    /// Verify exact zero-division isometry `pi_* o pi^* = id` at the current active scale (`404`, `432`, or `1,316`).
+    pub fn verify_current_mesh_isometry(&self) -> usize {
+        if let Some(ref g4) = self.tier3_g4 {
+            let (proj_c, proj_m) = g4.project_to_404();
+            let relifted = Tier3FullG4::build_and_lift(&self.g3, &proj_c, &proj_m);
+            let (proj_c2, proj_m2) = relifted.project_to_404();
+            assert_eq!(proj_c2, proj_c);
+            assert_eq!(proj_m2, proj_m);
+            404
+        } else if !self.tier2_unfold.is_empty() {
+            self.tier2_unfold
+                .verify_isometry_404(&self.cortex_state, &self.psi_mon_ref)
+        } else {
+            404
         }
     }
 
@@ -337,18 +439,25 @@ impl OrlaResident {
         });
 
         // Tier-2 growth check (Q6.2): lag-6 exhausted + persistent clash across >= 3 distinct utterances
+        // -> genuinely unfold canonical bridge-11 pole 402 (index 24) to 432 live nodes!
         if self.active_lag >= 6 && self.last_encounter_clash > 0 {
             self.consecutive_lag6_clash_utterances += 1;
             if self.consecutive_lag6_clash_utterances >= 3 && self.growth_tier != GrowthTier::FullInflation1316 {
-                self.growth_tier = GrowthTier::LocalUnfold432;
+                self.promote_to_local_unfold(24);
             }
         } else if self.last_encounter_clash == 0 {
             self.consecutive_lag6_clash_utterances = 0;
         }
 
-        // Reset cortex state to 0 (Q2.3) and advance to next distinct utterance ID (Q5.2)!
+        // Reset cortex state to 0 (Q2.3) across ALL active scales and advance to next distinct utterance ID (Q5.2)!
         for f in &mut self.cortex_state {
             *f = fiber_zero();
+        }
+        if !self.tier2_unfold.is_empty() {
+            self.tier2_unfold.sync_lift_from_base(&self.cortex_state, &self.psi_mon_ref);
+        }
+        if let Some(ref mut g4) = self.tier3_g4 {
+            g4.reset_cortex_zero();
         }
         self.utterance_id += 1;
         self.utterance_active_frames = 0;
@@ -398,6 +507,8 @@ impl OrlaResident {
                 last_encounter_clash: self.last_encounter_clash,
                 lifetime_clash_count: self.lifetime_clash_count,
                 growth_tier: self.growth_tier,
+                active_node_count: self.active_node_count,
+                unfolded_block_c_verified: 0,
                 clock_total_ticks: self.clock.total_ticks,
                 clock_tick_336: self.clock.tick_336,
             };
@@ -442,6 +553,8 @@ impl OrlaResident {
                 last_encounter_clash: self.last_encounter_clash,
                 lifetime_clash_count: self.lifetime_clash_count,
                 growth_tier: self.growth_tier,
+                active_node_count: self.active_node_count,
+                unfolded_block_c_verified: 0,
                 clock_total_ticks: self.clock.total_ticks,
                 clock_tick_336: self.clock.tick_336,
             };
@@ -565,88 +678,136 @@ impl OrlaResident {
             }
         };
 
-        // 4. Q2.2: TICK 1 — CORTEX-ONLY SWEEP (978 Unit + 818 Short; bridges & corridors DO NOT fire!)
-        let mut psi_t1 = vec![fiber_zero(); 404];
-        for i in 0..378 {
-            psi_t1[i] = self.cortex_state[i].clone();
-        }
-        for &(u, v, kind) in &self.g3.edges {
-            if !matches!(kind, EdgeKind::Unit | EdgeKind::Short) {
-                continue;
-            }
-            if !self.cortex_state[u].iter().all(|c| c.is_zero()) {
-                let (tr, _) = transport_edge(&self.g3, u, v, &self.cortex_state[u]);
-                psi_t1[v] = fiber_add(&psi_t1[v], &tr);
-            }
-            if !self.cortex_state[v].iter().all(|c| c.is_zero()) {
-                let (tr, _) = transport_edge(&self.g3, v, u, &self.cortex_state[v]);
-                psi_t1[u] = fiber_add(&psi_t1[u], &tr);
-            }
-        }
-        let tick1_nonzero_poles = (378..404)
-            .filter(|&p| !psi_t1[p].iter().all(|c| c.is_zero()))
-            .count();
-        assert_eq!(tick1_nonzero_poles, 0, "Q2.2 violation: poles must remain 0 at Tick 1!");
-
-        // 5. Q2.2: TICK 2 — FULL TYPED SWEEP (Unit + Short + 282 Bridge + 72 Corridor) + Exact Block C!
-        let mut psi_t2 = psi_t1.clone();
-        for &(u, v, _kind) in &self.g3.edges {
-            if !psi_t1[u].iter().all(|c| c.is_zero()) {
-                let (tr, _) = transport_edge(&self.g3, u, v, &psi_t1[u]);
-                psi_t2[v] = fiber_add(&psi_t2[v], &tr);
-            }
-            if !psi_t1[v].iter().all(|c| c.is_zero()) {
-                let (tr, _) = transport_edge(&self.g3, v, u, &psi_t1[v]);
-                psi_t2[u] = fiber_add(&psi_t2[u], &tr);
-            }
-        }
-        // Note: Keep `self.cortex_state[0]` as the exact R_core^-1 damped Port-0 accumulator across frames
-        // within the utterance (never feeding back the U^2-expanded Tick-2 wavefront which would explode 47x/frame!).
-        // Reset cleanly to 0 on >=3 quiet frames in `close_current_utterance()`.
-
         // Q6.2 Tier-3 check (matching G19 321-hold / 322-trigger):
-        // Active Stage 5 cortex slot occupancy >= 322 / 378 (>85%) for >= 3 consecutive frames!
-        // (Avoids counting algebraically decaying phi^-8k wave tails as occupied memory capacity.)
+        // Active Stage 5 cortex slot occupancy >= 322 / 378 (>85%) for >= 3 consecutive frames
+        // genuinely lifts live runtime from 404/432 -> full 1,316-node G(4)!
         let occupied_cortex_slots = self.lessons.len() + self.utterance_memory.len();
         if occupied_cortex_slots >= 322 {
             self.consecutive_high_density_frames += 1;
-            if self.consecutive_high_density_frames >= 3 {
-                self.growth_tier = GrowthTier::FullInflation1316;
+            if self.consecutive_high_density_frames >= 3 && self.tier3_g4.is_none() {
+                self.promote_to_full_g4();
             }
         } else {
             self.consecutive_high_density_frames = 0;
         }
 
-        // 6. Q3.2 + Q3.3 + Q3.4: Exact 104x104 Block C Schur solve -> Degree-Weighted D_mon -> Trits, 3-Orbit Flux, 52-bit Mask!
+        // 4-6. Live Multi-Scale Crystal Sweep + Exact Block C Schur Solve:
+        //   - Tier-3 (`FullInflation1316`): live 1,316-node / 9,182-edge G(4) 2-tick sweep + 728x728 Block C (182 poles!)
+        //   - Tier-2 (`LocalUnfold432`): live 404+28=432 sweep + 7-sector exact Schur solves on unfolded poles!
+        //   - Base (`Stable404` / `LagExpanded`): canonical 404-node Q29 2-tick sweep + 104x104 Block C (26 poles!)
         let mut trits_26 = [0i8; 26];
         let mut orbit_flux_3 = [0i32; 3];
+        let tick1_nonzero_poles: usize;
         let mut tick2_nonzero_poles = 0usize;
         let mut total_pole_energy = Z::from(0);
+        let mut unfolded_block_c_verified = 0usize;
 
-        for k in 0..26 {
-            let (dz, x_scaled) = self.block_c.schur_solve_pole(&self.g3, &psi_t2[0..378], k);
-            // Subtract Psi_mon_ref (0 for pure audio, updated only on polyhedral detachment, Q3.1)
-            let eff: Fiber = std::array::from_fn(|j| {
-                x_scaled[j].sub(&self.psi_mon_ref[k][j].scale_big(&dz))
-            });
-            let e_k = fiber_energy_q(&eff);
-            if e_k > Z::from(0) {
-                tick2_nonzero_poles += 1;
-                total_pole_energy += e_k;
+        if let Some(ref mut g4) = self.tier3_g4 {
+            let g4_res = g4.step_live_g4_frame(&psi_in);
+            tick1_nonzero_poles = g4_res.tick1_nonzero_poles;
+            unfolded_block_c_verified = g4_res.block_c_182_zero_residual;
+            assert_eq!(unfolded_block_c_verified, 182);
+            // Keep base cortex_state Port-0 synchronized via pi_* pushforward
+            self.cortex_state[0] = project_cortex3(&[
+                g4.cortex_state_g4[0].clone(),
+                g4.cortex_state_g4[1].clone(),
+                g4.cortex_state_g4[2].clone(),
+            ]);
+            for k in 0..26 {
+                let (dz, eff) = &g4_res.parent_pole_sols_26[k];
+                let e_k = fiber_energy_q(eff);
+                if e_k > Z::from(0) {
+                    tick2_nonzero_poles += 1;
+                    total_pole_energy += e_k;
+                }
+                let d_m = self.g3.poles[k].quota as i64;
+                let coh_sum = eff[0].add(&eff[1]).add(&eff[2]).add(&eff[3]).scale(d_m);
+                let y_m = ZFractional4::new(coh_sum, dz.clone());
+                let q_m = y_m.half_unit_quantize();
+                trits_26[k] = q_m;
+                self.utterance_trit_votes[k] += q_m as i32;
+                let oidx = match self.pole_orbits[k] {
+                    DDOrbit::Axial => 0,
+                    DDOrbit::Cubic => 1,
+                    DDOrbit::Rhombic => 2,
+                };
+                orbit_flux_3[oidx] += q_m as i32;
             }
-            // Exact degree-weighted coherent sum: y_m = d_m * (x0 + x1 + x2 + x3) / D_z (Q3.2)
-            let d_m = self.g3.poles[k].quota as i64;
-            let coh_sum = eff[0].add(&eff[1]).add(&eff[2]).add(&eff[3]).scale(d_m);
-            let y_m = ZFractional4::new(coh_sum, dz);
-            let q_m = y_m.half_unit_quantize(); // exact +-1/2 tie -> 0 (Q3.3)
-            trits_26[k] = q_m;
-            self.utterance_trit_votes[k] += q_m as i32;
-            let oidx = match self.pole_orbits[k] {
-                DDOrbit::Axial => 0,
-                DDOrbit::Cubic => 1,
-                DDOrbit::Rhombic => 2,
-            };
-            orbit_flux_3[oidx] += q_m as i32;
+        } else {
+            // 4. Q2.2: TICK 1 — CORTEX-ONLY SWEEP (978 Unit + 818 Short; bridges & corridors DO NOT fire!)
+            let mut psi_t1 = vec![fiber_zero(); 404];
+            for i in 0..378 {
+                psi_t1[i] = self.cortex_state[i].clone();
+            }
+            for &(u, v, kind) in &self.g3.edges {
+                if !matches!(kind, EdgeKind::Unit | EdgeKind::Short) {
+                    continue;
+                }
+                if !self.cortex_state[u].iter().all(|c| c.is_zero()) {
+                    let (tr, _) = transport_edge(&self.g3, u, v, &self.cortex_state[u]);
+                    psi_t1[v] = fiber_add(&psi_t1[v], &tr);
+                }
+                if !self.cortex_state[v].iter().all(|c| c.is_zero()) {
+                    let (tr, _) = transport_edge(&self.g3, v, u, &self.cortex_state[v]);
+                    psi_t1[u] = fiber_add(&psi_t1[u], &tr);
+                }
+            }
+            tick1_nonzero_poles = (378..404)
+                .filter(|&p| !psi_t1[p].iter().all(|c| c.is_zero()))
+                .count();
+            assert_eq!(tick1_nonzero_poles, 0, "Q2.2 violation: poles must remain 0 at Tick 1!");
+
+            // 5. Q2.2: TICK 2 — FULL TYPED SWEEP (Unit + Short + 282 Bridge + 72 Corridor) + Exact Block C!
+            let mut psi_t2 = psi_t1.clone();
+            for &(u, v, _kind) in &self.g3.edges {
+                if !psi_t1[u].iter().all(|c| c.is_zero()) {
+                    let (tr, _) = transport_edge(&self.g3, u, v, &psi_t1[u]);
+                    psi_t2[v] = fiber_add(&psi_t2[v], &tr);
+                }
+                if !psi_t1[v].iter().all(|c| c.is_zero()) {
+                    let (tr, _) = transport_edge(&self.g3, v, u, &psi_t1[v]);
+                    psi_t2[u] = fiber_add(&psi_t2[u], &tr);
+                }
+            }
+
+            if !self.tier2_unfold.is_empty() {
+                self.tier2_unfold.sync_lift_from_base(&self.cortex_state, &self.psi_mon_ref);
+            }
+
+            // 6. Q3.2 + Q3.3 + Q3.4: Exact Block C Schur solve (with live 7-sector Schur solve on any Tier-2 unfolded pole!)
+            for k in 0..26 {
+                let (dz, x_scaled) = if self.tier2_unfold.unfolded_poles.contains_key(&k) {
+                    let (dz_u, x_u, sec_ok) =
+                        self.tier2_unfold.schur_solve_unfolded_pole(&self.g3, &psi_t2[0..378], k);
+                    unfolded_block_c_verified += sec_ok;
+                    (dz_u, x_u)
+                } else {
+                    unfolded_block_c_verified += 1;
+                    self.block_c.schur_solve_pole(&self.g3, &psi_t2[0..378], k)
+                };
+                // Subtract Psi_mon_ref (0 for pure audio, updated only on polyhedral detachment, Q3.1)
+                let eff: Fiber = std::array::from_fn(|j| {
+                    x_scaled[j].sub(&self.psi_mon_ref[k][j].scale_big(&dz))
+                });
+                let e_k = fiber_energy_q(&eff);
+                if e_k > Z::from(0) {
+                    tick2_nonzero_poles += 1;
+                    total_pole_energy += e_k;
+                }
+                // Exact degree-weighted coherent sum: y_m = d_m * (x0 + x1 + x2 + x3) / D_z (Q3.2)
+                let d_m = self.g3.poles[k].quota as i64;
+                let coh_sum = eff[0].add(&eff[1]).add(&eff[2]).add(&eff[3]).scale(d_m);
+                let y_m = ZFractional4::new(coh_sum, dz);
+                let q_m = y_m.half_unit_quantize(); // exact +-1/2 tie -> 0 (Q3.3)
+                trits_26[k] = q_m;
+                self.utterance_trit_votes[k] += q_m as i32;
+                let oidx = match self.pole_orbits[k] {
+                    DDOrbit::Axial => 0,
+                    DDOrbit::Cubic => 1,
+                    DDOrbit::Rhombic => 2,
+                };
+                orbit_flux_3[oidx] += q_m as i32;
+            }
         }
         let trit_mask_52 = pack_26_trits_52bit(&trits_26);
 
@@ -766,6 +927,8 @@ impl OrlaResident {
             last_encounter_clash: self.last_encounter_clash,
             lifetime_clash_count: self.lifetime_clash_count,
             growth_tier: self.growth_tier,
+            active_node_count: self.active_node_count,
+            unfolded_block_c_verified,
             clock_total_ticks: self.clock.total_ticks,
             clock_tick_336: self.clock.tick_336,
         }
@@ -851,6 +1014,346 @@ impl OrlaResident {
         }
         fs::rename(&tmp, path).map_err(|e| e.to_string())?;
         Ok(hex32(&digest))
+    }
+
+    /// Encode a single `Fiber` into lossless signed byte length-prefixed lanes (zero truncation!).
+    fn encode_fiber(buf: &mut Vec<u8>, f: &Fiber) {
+        for r in f {
+            for z in &r.0 {
+                let bytes = z.to_signed_bytes_le();
+                buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+                buf.extend_from_slice(&bytes);
+            }
+        }
+    }
+
+    fn decode_fiber(data: &[u8], pos: &mut usize) -> Result<Fiber, String> {
+        let mut arr: Vec<R> = Vec::with_capacity(4);
+        for _ in 0..4 {
+            let mut lanes: Vec<Z> = Vec::with_capacity(4);
+            for _ in 0..4 {
+                if *pos + 4 > data.len() {
+                    return Err("truncated ORL7 fiber lane len".into());
+                }
+                let len = u32::from_le_bytes(data[*pos..*pos + 4].try_into().unwrap()) as usize;
+                *pos += 4;
+                if *pos + len > data.len() {
+                    return Err("truncated ORL7 fiber lane bytes".into());
+                }
+                lanes.push(Z::from_signed_bytes_le(&data[*pos..*pos + len]));
+                *pos += len;
+            }
+            arr.push(R(lanes.try_into().unwrap()));
+        }
+        Ok(arr.try_into().unwrap())
+    }
+
+    /// Atomic `ORL7` checkpoint write (v0.7.0): persists ALL ORL6 fields PLUS `utterance_memory`,
+    /// active `GrowthTier` (`404 | 432 | 1,316`), `consecutive_lag6_clash_utterances`,
+    /// `consecutive_high_density_frames`, sparse nonzero `cortex_state` & `psi_mon_ref`,
+    /// unfolded Tier-2 pole IDs & fibers, and Tier-3 `G(4)` nonzero unfolded fibers + SHA-256!
+    pub fn save_orl7(&self, path: &Path) -> Result<String, String> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"ORL7");
+        buf.push(u8::from(self.observe_only));
+        buf.extend_from_slice(&self.clock.total_ticks.to_le_bytes());
+        buf.extend_from_slice(&self.clock.cumulative_w.to_le_bytes());
+        buf.extend_from_slice(&self.utterance_id.to_le_bytes());
+        buf.extend_from_slice(&self.last_applied_seq.to_le_bytes());
+        buf.extend_from_slice(&self.last_encounter_clash.to_le_bytes());
+        buf.extend_from_slice(&self.lifetime_clash_count.to_le_bytes());
+        buf.extend_from_slice(&(self.active_lag as u32).to_le_bytes());
+        buf.extend_from_slice(&self.total_commits.to_le_bytes());
+        buf.extend_from_slice(&self.total_quiet_ticks.to_le_bytes());
+
+        // Lessons (identical record layout to ORL6)
+        buf.extend_from_slice(&(self.lessons.len() as u32).to_le_bytes());
+        for (k, v) in &self.lessons {
+            buf.push(k.lag_channels.len() as u8);
+            buf.extend_from_slice(&k.lag_channels);
+            buf.push(k.rel_delta);
+            buf.push(k.top2_pair.0);
+            buf.push(k.top2_pair.1);
+            buf.extend_from_slice(&k.sight_tag.to_le_bytes());
+            buf.push(v.predicted_next_ch);
+            buf.push(u8::from(v.ambiguous));
+            buf.extend_from_slice(&v.confirms.to_le_bytes());
+            buf.extend_from_slice(&v.last_confirm_utterance.unwrap_or(0).to_le_bytes());
+            buf.extend_from_slice(&v.total_dwell.to_le_bytes());
+            for &fx in &v.orbit_flux_3 {
+                buf.extend_from_slice(&fx.to_le_bytes());
+            }
+            buf.extend_from_slice(&v.trit_mask_52.to_le_bytes());
+        }
+
+        // ORL7 extensions: utterance_memory + mesh scale + sparse base/unfolded fibers!
+        buf.extend_from_slice(&(self.utterance_memory.len() as u32).to_le_bytes());
+        for (&(mask52, stag), &(dch, conf)) in &self.utterance_memory {
+            buf.extend_from_slice(&mask52.to_le_bytes());
+            buf.extend_from_slice(&stag.to_le_bytes());
+            buf.push(dch);
+            buf.extend_from_slice(&conf.to_le_bytes());
+        }
+
+        let (tier_code, tier_arg): (u8, u32) = match self.growth_tier {
+            GrowthTier::Stable404 => (0, 0),
+            GrowthTier::LagExpanded(l) => (1, l as u32),
+            GrowthTier::LocalUnfold432 => (2, self.active_node_count as u32),
+            GrowthTier::FullInflation1316 => (3, G4_TOTAL as u32),
+        };
+        buf.push(tier_code);
+        buf.extend_from_slice(&tier_arg.to_le_bytes());
+        buf.extend_from_slice(&self.consecutive_lag6_clash_utterances.to_le_bytes());
+        buf.extend_from_slice(&self.consecutive_high_density_frames.to_le_bytes());
+
+        // Sparse nonzero base cortex & psi_mon_ref
+        let nz_c: Vec<(usize, &Fiber)> = self
+            .cortex_state
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.iter().all(|r| r.is_zero()))
+            .collect();
+        buf.extend_from_slice(&(nz_c.len() as u32).to_le_bytes());
+        for (idx, f) in nz_c {
+            buf.extend_from_slice(&(idx as u32).to_le_bytes());
+            Self::encode_fiber(&mut buf, f);
+        }
+        let nz_m: Vec<(usize, &Fiber)> = self
+            .psi_mon_ref
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.iter().all(|r| r.is_zero()))
+            .collect();
+        buf.extend_from_slice(&(nz_m.len() as u32).to_le_bytes());
+        for (idx, f) in nz_m {
+            buf.extend_from_slice(&(idx as u32).to_le_bytes());
+            Self::encode_fiber(&mut buf, f);
+        }
+
+        // Unfolded Tier-2 pole IDs
+        let t2_poles: Vec<usize> = self.tier2_unfold.unfolded_poles.keys().copied().collect();
+        buf.extend_from_slice(&(t2_poles.len() as u32).to_le_bytes());
+        for k in t2_poles {
+            buf.extend_from_slice(&(k as u32).to_le_bytes());
+        }
+
+        // Tier-3 G(4) sparse nonzero cortex & pole fibers (when active)
+        if let Some(ref g4) = self.tier3_g4 {
+            buf.push(1);
+            let nz_g4c: Vec<(usize, &Fiber)> = g4
+                .cortex_state_g4
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| !f.iter().all(|r| r.is_zero()))
+                .collect();
+            buf.extend_from_slice(&(nz_g4c.len() as u32).to_le_bytes());
+            for (idx, f) in nz_g4c {
+                buf.extend_from_slice(&(idx as u32).to_le_bytes());
+                Self::encode_fiber(&mut buf, f);
+            }
+            let nz_g4m: Vec<(usize, &Fiber)> = g4
+                .psi_mon_ref_g4
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| !f.iter().all(|r| r.is_zero()))
+                .collect();
+            buf.extend_from_slice(&(nz_g4m.len() as u32).to_le_bytes());
+            for (idx, f) in nz_g4m {
+                buf.extend_from_slice(&(idx as u32).to_le_bytes());
+                Self::encode_fiber(&mut buf, f);
+            }
+        } else {
+            buf.push(0);
+        }
+
+        let digest = sha256(&buf);
+        let mut full = Vec::with_capacity(buf.len() + 32);
+        full.extend_from_slice(&buf);
+        full.extend_from_slice(&digest);
+        let tmp = path.with_extension("orl7.tmp");
+        {
+            let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
+            f.write_all(&full).map_err(|e| e.to_string())?;
+            f.sync_all().map_err(|e| e.to_string())?;
+        }
+        fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+        Ok(hex32(&digest))
+    }
+
+    /// Cold-reload BOTH `ORL6` (backward compatible!) and `ORL7` (with live mesh scale & unfolded fibers),
+    /// strictly enforcing SHA-256 integrity before mutating resident state!
+    pub fn load_orl(&mut self, path: &Path) -> Result<String, String> {
+        let full = fs::read(path).map_err(|e| e.to_string())?;
+        if full.len() < 36 {
+            return Err("ORL file too short".into());
+        }
+        let body = &full[..full.len() - 32];
+        let stored_sha = &full[full.len() - 32..];
+        let calc_sha = sha256(body);
+        if calc_sha.as_slice() != stored_sha {
+            return Err("ORL SHA-256 integrity verification FAILED (tampered/corrupt)!".into());
+        }
+        let magic = &body[0..4];
+        let is_v7 = match magic {
+            b"ORL6" => false,
+            b"ORL7" => true,
+            _ => return Err("unknown ORL magic header".into()),
+        };
+
+        let mut pos = 4usize;
+        let read_u8 = |p: &mut usize| -> Result<u8, String> {
+            if *p + 1 > body.len() { return Err("truncated u8".into()); }
+            let v = body[*p]; *p += 1; Ok(v)
+        };
+        let read_u32 = |p: &mut usize| -> Result<u32, String> {
+            if *p + 4 > body.len() { return Err("truncated u32".into()); }
+            let v = u32::from_le_bytes(body[*p..*p + 4].try_into().unwrap()); *p += 4; Ok(v)
+        };
+        let read_i32 = |p: &mut usize| -> Result<i32, String> {
+            if *p + 4 > body.len() { return Err("truncated i32".into()); }
+            let v = i32::from_le_bytes(body[*p..*p + 4].try_into().unwrap()); *p += 4; Ok(v)
+        };
+        let read_u64 = |p: &mut usize| -> Result<u64, String> {
+            if *p + 8 > body.len() { return Err("truncated u64".into()); }
+            let v = u64::from_le_bytes(body[*p..*p + 8].try_into().unwrap()); *p += 8; Ok(v)
+        };
+        let read_i64 = |p: &mut usize| -> Result<i64, String> {
+            if *p + 8 > body.len() { return Err("truncated i64".into()); }
+            let v = i64::from_le_bytes(body[*p..*p + 8].try_into().unwrap()); *p += 8; Ok(v)
+        };
+
+        self.observe_only = read_u8(&mut pos)? != 0;
+        self.clock.total_ticks = read_u64(&mut pos)?;
+        self.clock.cumulative_w = read_i64(&mut pos)?;
+        self.clock.tick_336 = (self.clock.total_ticks % 336) as u16;
+        self.utterance_id = read_u64(&mut pos)?;
+        self.last_applied_seq = read_u64(&mut pos)?;
+        self.last_encounter_clash = read_u32(&mut pos)?;
+        self.lifetime_clash_count = read_u64(&mut pos)?;
+        self.active_lag = read_u32(&mut pos)? as usize;
+        self.total_commits = read_u64(&mut pos)?;
+        self.total_quiet_ticks = read_u64(&mut pos)?;
+
+        let n_lessons = read_u32(&mut pos)? as usize;
+        self.lessons.clear();
+        for _ in 0..n_lessons {
+            let l_len = read_u8(&mut pos)? as usize;
+            if pos + l_len > body.len() { return Err("truncated lag_channels".into()); }
+            let lag_channels = body[pos..pos + l_len].to_vec();
+            pos += l_len;
+            let rel_delta = read_u8(&mut pos)?;
+            let top0 = read_u8(&mut pos)?;
+            let top1 = read_u8(&mut pos)?;
+            let sight_tag = read_i32(&mut pos)?;
+            let predicted_next_ch = read_u8(&mut pos)?;
+            let ambiguous = read_u8(&mut pos)? != 0;
+            let confirms = read_u32(&mut pos)?;
+            let last_u = read_u64(&mut pos)?;
+            let total_dwell = read_u64(&mut pos)?;
+            let fx0 = read_i32(&mut pos)?;
+            let fx1 = read_i32(&mut pos)?;
+            let fx2 = read_i32(&mut pos)?;
+            let trit_mask_52 = read_u64(&mut pos)?;
+            self.lessons.insert(
+                OrlaLandmarkKey { lag_channels, rel_delta, top2_pair: (top0, top1), sight_tag },
+                OrlaLesson {
+                    predicted_next_ch,
+                    ambiguous,
+                    confirms,
+                    last_confirm_utterance: if last_u == 0 { None } else { Some(last_u) },
+                    total_dwell,
+                    orbit_flux_3: [fx0, fx1, fx2],
+                    trit_mask_52,
+                },
+            );
+        }
+
+        // Reset mesh state before applying ORL7 extensions
+        self.utterance_memory.clear();
+        self.cortex_state = vec![fiber_zero(); 378];
+        self.psi_mon_ref = vec![fiber_zero(); 26];
+        self.tier2_unfold = Tier2LocalUnfold::new();
+        self.tier3_g4 = None;
+        self.active_node_count = 404;
+        self.growth_tier = if self.active_lag > 2 {
+            GrowthTier::LagExpanded(self.active_lag)
+        } else {
+            GrowthTier::Stable404
+        };
+
+        if is_v7 {
+            let n_um = read_u32(&mut pos)? as usize;
+            for _ in 0..n_um {
+                let mask52 = read_u64(&mut pos)?;
+                let stag = read_i32(&mut pos)?;
+                let dch = read_u8(&mut pos)?;
+                let conf = read_u32(&mut pos)?;
+                self.utterance_memory.insert((mask52, stag), (dch, conf));
+            }
+            let tier_code = read_u8(&mut pos)?;
+            let tier_arg = read_u32(&mut pos)?;
+            self.consecutive_lag6_clash_utterances = read_u32(&mut pos)?;
+            self.consecutive_high_density_frames = read_u32(&mut pos)?;
+
+            let nz_c = read_u32(&mut pos)? as usize;
+            for _ in 0..nz_c {
+                let idx = read_u32(&mut pos)? as usize;
+                let f = Self::decode_fiber(body, &mut pos)?;
+                self.cortex_state[idx] = f;
+            }
+            let nz_m = read_u32(&mut pos)? as usize;
+            for _ in 0..nz_m {
+                let idx = read_u32(&mut pos)? as usize;
+                let f = Self::decode_fiber(body, &mut pos)?;
+                self.psi_mon_ref[idx] = f;
+            }
+
+            let n_t2 = read_u32(&mut pos)? as usize;
+            for _ in 0..n_t2 {
+                let pole_k = read_u32(&mut pos)? as usize;
+                self.tier2_unfold
+                    .unfold_pole(&self.g3, pole_k, &self.cortex_state, &self.psi_mon_ref);
+            }
+
+            let has_g4 = read_u8(&mut pos)? != 0;
+            if has_g4 {
+                let mut g4 = Tier3FullG4::build_and_lift(&self.g3, &self.cortex_state, &self.psi_mon_ref);
+                g4.reset_cortex_zero();
+                for f in &mut g4.psi_mon_ref_g4 {
+                    *f = fiber_zero();
+                }
+                let nz_g4c = read_u32(&mut pos)? as usize;
+                for _ in 0..nz_g4c {
+                    let idx = read_u32(&mut pos)? as usize;
+                    g4.cortex_state_g4[idx] = Self::decode_fiber(body, &mut pos)?;
+                }
+                let nz_g4m = read_u32(&mut pos)? as usize;
+                for _ in 0..nz_g4m {
+                    let idx = read_u32(&mut pos)? as usize;
+                    g4.psi_mon_ref_g4[idx] = Self::decode_fiber(body, &mut pos)?;
+                }
+                self.tier3_g4 = Some(g4);
+            }
+
+            self.growth_tier = match tier_code {
+                0 => GrowthTier::Stable404,
+                1 => GrowthTier::LagExpanded(tier_arg as usize),
+                2 => GrowthTier::LocalUnfold432,
+                3 => GrowthTier::FullInflation1316,
+                other => return Err(format!("unknown ORL7 growth_tier code {}", other)),
+            };
+            self.active_node_count = if self.tier3_g4.is_some() {
+                G4_TOTAL
+            } else if !self.tier2_unfold.is_empty() {
+                self.tier2_unfold.active_node_count()
+            } else {
+                404
+            };
+        }
+
+        // Keep helper references live cleanly
+        let _ = (lift_cortex3, lift_pole7, project_pole7);
+        Ok(hex32(&calc_sha))
     }
 }
 

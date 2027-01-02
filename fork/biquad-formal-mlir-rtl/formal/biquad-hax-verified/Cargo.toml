@@ -1,0 +1,14 @@
+[package]
+name = "biquad-hax-verified"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+hax-lib = { version = "0.3", optional = true }
+
+[features]
+default = []
+hax-proof = ["dep:hax-lib"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(hax)'] }

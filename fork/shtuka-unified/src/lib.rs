@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 #![allow(dead_code)]
-//! `shtuka_unified` — Single-Source-of-Truth Zero-Float Sovereign Shtuka Engine (v0.6.0)
+//! `shtuka_unified` — Single-Source-of-Truth Zero-Float Sovereign Shtuka Engine (v0.7.0)
 //!
 //! Unifies Meridian's canonical `logos-mc-v04` (ONE `ring::R`, `Fiber`, `GraphG3`, `BlockCMembrane`,
 //! `MasterClock`, `Stage5Memory`, `CausalLogosEngine`, `hear_serve`, `split_crt4`, `sturm`)
@@ -67,7 +67,9 @@ pub mod disdyakis;
 pub mod gdual_586;
 pub mod model_state;
 pub mod orla_resident;
+pub mod poly_geom_v07;
 pub mod pp_membrane;
 pub mod prime_spectrum;
 pub mod rescale;
+pub mod runtime_unfold;
 pub mod zfractional4;

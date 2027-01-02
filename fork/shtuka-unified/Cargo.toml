@@ -1,8 +1,8 @@
 [package]
 name = "shtuka-unified"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
-description = "Unified Zero-Float Sovereign Shtuka Engine: Canonical Q29/G_Dual 586 + Full 352x352 Block C + Hecke T5/T47 + Polar-42 Disdyakis + ZFractional4 + Adaptive Split-CRT4 + Rank-3 Unit Rescaler + Live Audio/Stage5/Hermes Model State"
+description = "Unified Zero-Float Sovereign Shtuka Engine (v0.7.0): Live 404->432->1316 Multi-Scale Unfolding + Verified Polar-Dual DT62 + Great Icosahedron Express Bypass + 26x26 Golden Shunting + Segregated Z[tau] Coprocessor + Canonical Q29/G_Dual 586 + Full 352x352/728x728 Block C"
 
 [dependencies]
 num-bigint = "=0.4.6"
